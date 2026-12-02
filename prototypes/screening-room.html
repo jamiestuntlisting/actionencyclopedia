@@ -1,0 +1,245 @@
+<title>Screening Room Prototype</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<!-- PROTOTYPE, throwaway. Three variants of the Action Encyclopedia screening room, switchable from the bar at the bottom or with [ and ]. Playback is simulated: a published prototype cannot embed YouTube. -->
+<style>
+/* Layout: one full-screen stage in a darkened room; the three variants differ in where key moments and comments live. Single dark look by design. */
+:root{
+  color-scheme:dark;
+  --bg:#12100e; --stage:#060505; --panel:#1c1917; --line:#322c27;
+  --fg:#ece6dd; --dim:#9a9086; --amber:#e8a33d; --teal:#74b9aa;
+  --display:'Space Grotesk',system-ui,sans-serif;
+  --body:'Inter',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+  --gl:max(16px, env(safe-area-inset-left, 0px)); --gr:max(16px, env(safe-area-inset-right, 0px));
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:14px;line-height:1.45;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:1px 5px;color:var(--fg);background:var(--panel)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+#app{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#main{display:flex;flex-direction:column;min-width:0;min-height:0}
+#stage{position:relative;flex:1;min-height:0;background:var(--stage);overflow:hidden}
+#frame{position:absolute;inset:0;display:grid;place-items:center;padding:0 var(--gr) 0 var(--gl)}
+#pic{width:min(100%,1200px);max-width:100%;aspect-ratio:2.39;max-height:100%;border-radius:2px;display:grid;place-items:center;text-align:center;
+  background:radial-gradient(120% 140% at var(--px,30%) 60%, #3a2c1c 0%, #17120d 55%, #0a0807 100%)}
+#bigtime{font-family:var(--mono);font-size:clamp(28px,7vw,72px);color:var(--fg);opacity:.5;font-variant-numeric:tabular-nums}
+#clipnote{color:var(--dim);font-size:12px;max-width:34ch;margin:6px auto 0}
+#paused{font-family:var(--display);letter-spacing:.2em;text-transform:uppercase;font-size:12px;color:var(--amber);height:18px}
+#flash{position:absolute;inset:0;background:var(--fg);opacity:0;pointer-events:none}
+#flash.on{animation:flash .35s ease-out}
+@keyframes flash{from{opacity:.7}to{opacity:0}}
+
+/* chrome fades when the room goes idle */
+.chrome{transition:opacity .6s ease}
+body.idle .chrome{opacity:0;pointer-events:none}
+#hud{position:absolute;top:0;left:0;right:0;padding:14px var(--gr) 30px var(--gl);background:linear-gradient(#060505cc,transparent);display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+#hud h1{font-family:var(--display);font-size:18px;margin:0;font-weight:700;text-wrap:balance}
+#hud p{margin:2px 0 0;color:var(--dim);font-size:12px}
+#chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--dim);white-space:nowrap}
+.chip.on{color:var(--bg);background:var(--amber);border-color:var(--amber)}
+#tl{position:absolute;left:0;right:0;bottom:0;padding:34px var(--gr) 64px var(--gl);background:linear-gradient(transparent,#060505dd);display:flex;gap:12px;align-items:center}
+#track{position:relative;flex:1;height:22px;cursor:pointer;min-width:0}
+#track::before{content:"";position:absolute;left:0;right:0;top:10px;height:2px;background:var(--line)}
+#fill{position:absolute;left:0;top:10px;height:2px;background:var(--amber)}
+.tick{position:absolute;top:4px;width:2px;height:14px;background:var(--amber);transform:translateX(-1px)}
+.tick.c{background:var(--teal);height:8px;top:7px}
+.tick.mine{background:var(--fg)}
+#hint{color:var(--dim);font-size:12px;white-space:nowrap}
+
+/* moment + comment rows (sidebar) */
+#side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;transition:opacity .6s ease, transform .25s ease}
+#side header{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+#side h2,#strip h2{font-family:var(--display);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:0;font-weight:500}
+#rows{overflow-y:auto;flex:1;padding:6px 0 70px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:8px 16px;cursor:pointer;border-left:2px solid transparent}
+.row:hover{background:#ffffff08}
+.row.now{border-left-color:var(--amber);background:#e8a33d14}
+.row .t{color:var(--amber);font-size:12px}
+.row.c .t{color:var(--teal)}
+.row .who{color:var(--dim);font-size:11px}
+.row .lab{overflow-wrap:anywhere}
+.priv{font-size:10px;color:var(--dim);border:1px dashed var(--line);border-radius:4px;padding:0 5px;margin-left:6px;white-space:nowrap}
+
+/* variant A: blackout. Sidebar is a drawer, closed by default */
+body.v-a #strip{display:none}
+body.v-a #side{position:fixed;top:0;right:0;bottom:0;width:min(340px,86vw);transform:translateX(100%);z-index:5}
+body.v-a.side-open #side{transform:none}
+/* variant B: marked timeline. No sidebar; moments sit in a strip under the picture */
+body.v-b #side{display:none}
+#strip{background:var(--panel);border-top:1px solid var(--line);padding:10px var(--gr) 62px var(--gl);transition:opacity .6s ease}
+body.idle.v-b #strip{opacity:.28}
+#cards{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px;scroll-snap-type:x proximity}
+.card{flex:0 0 auto;max-width:220px;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;scroll-snap-align:start}
+.card.now{border-color:var(--amber)}
+.card .t{color:var(--amber);font-size:11px}
+.card.c .t{color:var(--teal)}
+.card .lab{font-size:12px;display:block}
+/* variant C: split. Sidebar always present, dims while playing */
+body.v-c #strip{display:none}
+body.v-c #app{grid-template-columns:minmax(0,1fr) 320px}
+body.idle.v-c #side{opacity:.3}
+@media (max-width:720px){
+  body.v-c #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.2fr) minmax(0,1fr)}
+  body.v-c #side{border-left:0;border-top:1px solid var(--line)}
+  #hint{display:none}
+}
+
+/* overlays */
+.over{position:fixed;inset:0;background:#060505e6;display:grid;place-items:center;z-index:20;padding:16px var(--gr) 70px var(--gl)}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:22px;width:min(520px,100%);max-height:100%;overflow:auto}
+.box h3{font-family:var(--display);font-size:20px;margin:0 0 4px;text-wrap:balance}
+.box .sub{color:var(--dim);margin:0 0 16px;font-size:12px}
+.opts{display:flex;gap:8px;flex-wrap:wrap}
+.opts button{flex:1 1 84px;padding:12px 8px;display:grid;gap:4px;justify-items:center}
+.opts button:hover{border-color:var(--amber)}
+.dots{display:flex;gap:6px;margin-bottom:14px}
+.dots i{width:22px;height:3px;background:var(--line);border-radius:2px}
+.dots i.d{background:var(--amber)}
+#keys{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;margin:0}
+#keys dt{white-space:nowrap}#keys dd{margin:0;color:var(--dim)}
+#label{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:15;background:var(--panel);border:1px solid var(--amber);border-radius:8px;padding:10px;display:flex;gap:8px;align-items:center;width:min(420px,calc(100% - 32px))}
+#label input{flex:1;min-width:0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}
+#toast{position:fixed;top:calc(16px + env(safe-area-inset-top, 0px));left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);border-radius:6px;padding:8px 14px;font-size:13px;z-index:30;opacity:0;transition:opacity .25s;pointer-events:none;max-width:calc(100% - 32px);text-align:center}
+#toast.on{opacity:1}
+
+/* prototype switcher: not part of the design */
+#proto{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:6px;background:var(--fg);color:var(--bg);border-radius:999px;padding:5px 6px;box-shadow:0 6px 24px #000a;max-width:calc(100% - 24px)}
+#proto button{border:0;border-radius:999px;color:var(--bg);padding:4px 11px;font-weight:600}
+#proto button:hover{background:#0002}
+#proto span{font-size:12px;font-weight:600;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div id="app">
+  <div id="main">
+    <div id="stage">
+      <div id="frame"><div id="pic"><div>
+        <div id="paused"></div>
+        <div id="bigtime">0:00</div>
+        <div id="clipnote">The YouTube or Vimeo clip plays here. This prototype only simulates playback.</div>
+      </div></div></div>
+      <div id="flash"></div>
+      <div id="hud" class="chrome">
+        <div><h1 id="h-scene"></h1><p id="h-title"></p></div>
+        <div id="chips"></div>
+      </div>
+      <div id="tl" class="chrome">
+        <button id="play" type="button" aria-label="Play or pause">Pause</button>
+        <span id="clock" class="mono"></span>
+        <div id="track"><div id="fill"></div><div id="ticks"></div></div>
+        <span id="hint">Press <kbd>?</kbd> for keys</span>
+      </div>
+    </div>
+    <div id="strip"><h2>Key moments and comments · example data</h2><div id="cards"></div></div>
+  </div>
+  <aside id="side">
+    <header><h2>Key moments and comments · example data</h2></header>
+    <div id="rows"></div>
+  </aside>
+</div>
+
+<div id="label" hidden><span class="mono" id="label-t"></span><input id="label-in" type="text" maxlength="40" placeholder="Label this moment (optional), then Enter"><button id="label-skip" type="button">Skip</button></div>
+
+<div id="tags" class="over" hidden><div class="box"><h3>Style tags</h3><p class="sub">Click to apply. Your tags are visible only to you until reviewed. Press <kbd>T</kbd> or <kbd>Esc</kbd> to close.</p><div id="tagopts" class="opts"></div></div></div>
+
+<div id="rate" class="over" hidden><div class="box"><div class="dots" id="dots"></div><h3 id="rq"></h3><p class="sub" id="rs"></p><div class="opts" id="ropts"></div></div></div>
+
+<div id="help" class="over" hidden><div class="box"><h3>Keyboard</h3><p class="sub">Every tool works from the keyboard, so the screen can stay empty. Keys never wake the controls; moving the mouse does.</p>
+<dl id="keys">
+<dt><kbd>Space</kbd></dt><dd>Play or pause</dd>
+<dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Back or forward 5 seconds</dd>
+<dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>Previous or next key moment</dd>
+<dt><kbd>M</kbd></dt><dd>Star a key moment at this time, then label it</dd>
+<dt><kbd>S</kbd></dt><dd>Take a screenshot</dd>
+<dt><kbd>T</kbd></dt><dd>Style tags</dd>
+<dt><kbd>A</kbd></dt><dd>Add the scene to a list</dd>
+<dt><kbd>B</kbd></dt><dd>Show or hide the sidebar (Blackout variant)</dd>
+<dt><kbd>N</kbd></dt><dd>Next scene (asks for the three-tap rating first)</dd>
+<dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Switch prototype variant</dd>
+<dt><kbd>?</kbd></dt><dd>This list</dd>
+</dl></div></div>
+
+<div id="toast" role="status"></div>
+<div id="proto"><button id="pv" type="button" aria-label="Previous variant">‹</button><span id="pl"></span><button id="nx" type="button" aria-label="Next variant">›</button></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const SCENES=[
+ {title:'El Mariachi',year:1992,dir:'Robert Rodriguez',budget:'about $7,000',scene:'Bar shootout',types:['Gunfight'],check:'Is this a gunfight?',dur:142,
+  items:[{t:9,label:'Guitar case opens'},{t:31,label:'First shots across the bar'},{t:38,c:1,who:'Dana',label:'Handheld the whole way, no coverage. You can feel the tiny crew.'},{t:64,label:'Slide along the bar top'},{t:97,c:1,who:'Rob',label:'Squib hits are single takes.'},{t:118,label:'Exit through the back door'}]},
+ {title:'Mad Max',year:1979,dir:'George Miller',budget:'about A$400,000',scene:'Opening pursuit',types:['Car chase','Car crash'],check:'Is this a car chase?',dur:186,
+  items:[{t:14,label:'Pursuit car launches'},{t:52,label:'Caravan smash'},{t:60,c:1,who:'Dana',label:'Low bumper camera sells the speed more than the cars do.'},{t:103,label:'Near miss with the child'},{t:151,label:'Final rollover and fire'}]}
+];
+const STYLE=['Oner','Handheld','Wide and locked-off','Fast editing','Long takes','Slow motion','Practical','Heavy visual effects'];
+const VARS=[['blackout','v-a','A · Blackout'],['strip','v-b','B · Marked timeline'],['split','v-c','C · Split']];
+let si=0,t=0,playing=true,vi=0,rstep=-1,rot=0,idleTimer,applied=new Set();
+const sc=()=>SCENES[si];
+
+function toast(m){const e=$('toast');e.textContent=m;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),2200)}
+function setVar(i,push){vi=(i+VARS.length)%VARS.length;document.body.classList.remove('v-a','v-b','v-c');document.body.classList.add(VARS[vi][1]);$('pl').textContent=VARS[vi][2];if(push)location.hash=VARS[vi][0]}
+function wake(){document.body.classList.remove('idle');clearTimeout(idleTimer);if(playing)idleTimer=setTimeout(()=>document.body.classList.add('idle'),2500)}
+
+function renderScene(){const s=sc();$('h-scene').textContent=s.scene;$('h-title').textContent=`${s.title} (${s.year}) · directed by ${s.dir} · budget ${s.budget}`;
+  $('chips').innerHTML=s.types.map(x=>`<span class="chip on">${x}</span>`).join('')+[...applied].map(x=>`<span class="chip">${x}</span>`).join('');renderItems()}
+function renderItems(){const s=sc();s.items.sort((a,b)=>a.t-b.t);
+  $('ticks').innerHTML=s.items.map(i=>`<i class="tick ${i.c?'c':''} ${i.mine?'mine':''}" style="left:${i.t/s.dur*100}%"></i>`).join('');
+  const lab=i=>(i.label||'★')+(i.mine?'<span class="priv">only you</span>':'');
+  $('rows').innerHTML=s.items.map((i,n)=>`<div class="row ${i.c?'c':''}" data-n="${n}"><span class="t mono">${fmt(i.t)}</span><span class="lab">${i.c?`<span class="who">${i.who}</span><br>`:''}${lab(i)}</span></div>`).join('');
+  $('cards').innerHTML=s.items.map((i,n)=>`<div class="card ${i.c?'c':''}" data-n="${n}"><span class="t mono">${fmt(i.t)}${i.c?' · '+i.who:''}</span><span class="lab">${lab(i)}</span></div>`).join('');tick()}
+function tick(){const s=sc();$('clock').textContent=fmt(t)+' / '+fmt(s.dur);$('bigtime').textContent=fmt(t);$('fill').style.width=t/s.dur*100+'%';
+  $('pic').style.setProperty('--px',20+60*t/s.dur+'%');$('paused').textContent=playing?'':'Paused';$('play').textContent=playing?'Pause':'Play';
+  let cur=-1;s.items.forEach((i,n)=>{if(i.t<=t)cur=n});
+  document.querySelectorAll('.row,.card').forEach(e=>{const on=+e.dataset.n===cur;if(on&&!e.classList.contains('now')&&!document.body.classList.contains('idle'))e.scrollIntoView({block:'nearest',inline:'nearest'});e.classList.toggle('now',on)})}
+function seek(x){t=Math.max(0,Math.min(sc().dur,x));tick()}
+function toggle(){playing=!playing;tick();wake()}
+function jump(d){const ms=sc().items.filter(i=>!i.c).map(i=>i.t);const n=d>0?ms.find(x=>x>t+.5):[...ms].reverse().find(x=>x<t-1.5);if(n!=null){seek(n);toast('Key moment · '+fmt(n))}}
+function shot(){const f=$('flash');f.classList.remove('on');void f.offsetWidth;f.classList.add('on');const s=sc();toast(`Screenshot saved · ${s.title} (${s.year}) · ${s.scene} · ${fmt(t)}`)}
+function addMoment(){const m={t:Math.round(t),label:'',mine:true};sc().items.push(m);addMoment.m=m;renderItems();playing=false;tick();$('label-t').textContent='★ '+fmt(m.t);$('label').hidden=false;$('label-in').value='';$('label-in').focus()}
+function endLabel(save){const v=$('label-in').value.trim();if(save&&v)addMoment.m.label=v;$('label').hidden=true;$('label-in').blur();renderItems();playing=true;wake();toast(save&&v?'Key moment saved, visible only to you':'Starred, visible only to you')}
+function tagPanel(){const p=$('tags');p.hidden=!p.hidden;if(!p.hidden)$('tagopts').innerHTML=STYLE.map(x=>`<button type="button" class="${applied.has(x)?'chip on':''}" data-tag="${x}">${x}</button>`).join('')}
+
+const SCALES=[['Realism','Grounded and believable, through to fantastical'],['Clarity','How easy the action is to follow'],['Overall','How good the scene is']];
+function rateSteps(){const r=SCALES[rot%3];return[
+  {q:'How violent is this scene?',s:'How graphic it is, not how dangerous the stunt looks.',o:['None','Mild','Moderate','Strong','Graphic']},
+  {q:r[0]+': 1 to 5',s:r[1]+'.',o:['1','2','3','4','5']},
+  {q:sc().check,s:'Checks a label our AI suggested.',o:['Yes','No'],k:['Y','N']}]}
+function openRate(){playing=false;rstep=0;$('rate').hidden=false;renderRate();tick()}
+function renderRate(){const st=rateSteps()[rstep];$('dots').innerHTML=[0,1,2].map(i=>`<i class="${i<=rstep?'d':''}"></i>`).join('');$('rq').textContent=st.q;$('rs').textContent=st.s+' Tap '+(rstep+1)+' of 3 before the next scene.';
+  $('ropts').innerHTML=st.o.map((o,i)=>`<button type="button" data-a="${i}"><kbd>${st.k?st.k[i]:i+1}</kbd><span>${o}</span></button>`).join('')}
+function answer(){rstep++;if(rstep<3){renderRate();return}rstep=-1;rot++;$('rate').hidden=true;si=(si+1)%SCENES.length;t=0;playing=true;applied=new Set();renderScene();wake();toast('Thanks. Next scene: '+sc().scene)}
+
+setInterval(()=>{if(playing&&rstep<0){t+=.1;if(t>=sc().dur){t=sc().dur;openRate()}tick()}},100);
+['mousemove','mousedown','touchstart'].forEach(e=>addEventListener(e,wake,{passive:true}));
+$('play').onclick=toggle;$('pic').onclick=toggle;
+$('track').onclick=e=>{const r=$('track').getBoundingClientRect();seek((e.clientX-r.left)/r.width*sc().dur)};
+document.addEventListener('click',e=>{const it=e.target.closest('[data-n]');if(it)seek(sc().items[+it.dataset.n].t);
+  const tg=e.target.closest('[data-tag]');if(tg){const x=tg.dataset.tag;applied.has(x)?applied.delete(x):applied.add(x);tg.classList.toggle('chip');tg.classList.toggle('on');renderScene()}
+  const a=e.target.closest('[data-a]');if(a)answer();
+  if(e.target.classList.contains('over')&&e.target.id!=='rate')e.target.hidden=true});
+$('label-skip').onclick=()=>endLabel(false);
+$('label-in').addEventListener('keydown',e=>{if(e.key==='Enter')endLabel(true);if(e.key==='Escape')endLabel(false);e.stopPropagation()});
+$('pv').onclick=()=>setVar(vi-1,true);$('nx').onclick=()=>setVar(vi+1,true);
+addEventListener('hashchange',()=>{const i=VARS.findIndex(v=>'#'+v[0]===location.hash);if(i>=0)setVar(i)});
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key.toLowerCase();
+  if(k==='['){setVar(vi-1,true);return}if(k===']'){setVar(vi+1,true);return}
+  if(rstep>=0){const st=rateSteps()[rstep];const i=st.k?st.k.map(x=>x.toLowerCase()).indexOf(k):+k-1;if(i>=0&&i<st.o.length)answer();return}
+  if(k==='escape'){$('help').hidden=true;$('tags').hidden=true;document.body.classList.remove('side-open');return}
+  if(k==='?'||(k==='/'&&e.shiftKey)){$('help').hidden=!$('help').hidden;return}
+  if(!$('help').hidden)return;
+  if(k==='t'){tagPanel();return}if(!$('tags').hidden)return;
+  if(k===' '){e.preventDefault();playing=!playing;tick();if(!playing)wake()}
+  else if(k==='arrowleft')seek(t-5);else if(k==='arrowright')seek(t+5);
+  else if(k==='j')jump(-1);else if(k==='l')jump(1);
+  else if(k==='m'){e.preventDefault();addMoment()}else if(k==='s')shot();
+  else if(k==='a')toast('Added to your list: Indie action under $1 million');
+  else if(k==='b'){document.body.classList.toggle('side-open');if(vi!==0)toast('The sidebar drawer belongs to the Blackout variant')}
+  else if(k==='n')openRate()});
+const h=VARS.findIndex(v=>'#'+v[0]===location.hash);setVar(h>=0?h:0);renderScene();wake();
+</script>

@@ -1,19 +1,14 @@
 {
   "name": "action-encyclopedia",
-  "main": "src/worker/index.ts",
+  "main": "src/worker/entry.ts",
   "compatibility_date": "2026-11-01",
-  "assets": {
-    "directory": "dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
+  "workers_dev": true,
+  "preview_urls": false,
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "action-encyclopedia",
-      // Replace with the id printed by `wrangler d1 create action-encyclopedia`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4e745c12-58f5-4902-adf2-550fe94a05c4",
       "migrations_dir": "migrations"
     }
   ],

@@ -28,7 +28,19 @@ export function App() {
   );
 }
 
+/** A preview site hands out sign-in links on the page to visitors who arrive with its key in the address. */
+function previewKey(): string | undefined {
+  try {
+    const fromUrl = new URLSearchParams(location.search).get('preview');
+    if (fromUrl) sessionStorage.setItem('preview_key', fromUrl);
+    return sessionStorage.getItem('preview_key') ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function SignIn() {
+  useEffect(() => { previewKey(); }, []);
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<{ kind: 'idle' | 'sent' | 'error'; text?: string; devLink?: string }>(() => {
     const flag = new URLSearchParams(location.search).get('signin');
@@ -40,7 +52,7 @@ function SignIn() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      const r = await api<{ devLink?: string }>('/api/auth/email/start', { email });
+      const r = await api<{ devLink?: string }>('/api/auth/email/start', { email, preview_key: previewKey() });
       setStatus({ kind: 'sent', devLink: r.devLink });
     } catch (err) {
       setStatus({ kind: 'error', text: (err as Error).message });
@@ -54,7 +66,7 @@ function SignIn() {
       {status.kind === 'sent' ? (
         <div className="panel">
           <p>Check <strong>{email}</strong> for a sign-in link. It works once and expires in 15 minutes.</p>
-          {status.devLink && <p><a href={status.devLink}>Development sign-in link</a></p>}
+          {status.devLink && <p><a href={status.devLink}>Preview sign-in link</a></p>}
         </div>
       ) : (
         <form className="panel" onSubmit={submit}>

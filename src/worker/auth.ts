@@ -26,9 +26,11 @@ async function findOrCreateUser(env: Env, email: string, method: 'email' | 'goog
   const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: string }>();
   if (existing) return existing.id;
   const admins = (env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+  // The very first account on a new site is its owner, so it starts as admin.
+  const anyone = await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first();
   const id = crypto.randomUUID();
   await env.DB.prepare('INSERT INTO users (id, email, signin_method, role, created_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, email, method, admins.includes(email) ? 'admin' : 'user', now())
+    .bind(id, email, method, admins.includes(email) || !anyone ? 'admin' : 'user', now())
     .run();
   return id;
 }
@@ -107,7 +109,10 @@ auth.post('/email/start', async (c) => {
     .run();
   const link = `${new URL(c.req.url).origin}/api/auth/email/verify?token=${token}`;
 
-  if (c.env.DEV_LOGIN_LINKS === 'true') return c.json({ ok: true, devLink: link });
+  // Showing the link on the page skips email, so off a developer's own machine it needs the preview key.
+  const local = ['localhost', '127.0.0.1'].includes(new URL(c.req.url).hostname);
+  const keyed = !!c.env.PREVIEW_KEY && (body as { preview_key?: unknown }).preview_key === c.env.PREVIEW_KEY;
+  if (c.env.DEV_LOGIN_LINKS === 'true' && (keyed || (local && !c.env.PREVIEW_KEY))) return c.json({ ok: true, devLink: link });
   if (!(await sendLoginEmail(c.env, email, link))) {
     return c.json({ error: 'We could not send the sign-in email. Try again shortly.' }, 503);
   }

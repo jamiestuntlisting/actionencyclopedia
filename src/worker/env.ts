@@ -2,9 +2,9 @@ export type Role = 'user' | 'super_user' | 'team' | 'admin';
 
 export interface Env {
   DB: D1Database;
-  ASSETS?: Fetcher;
   ADMIN_EMAILS?: string;
   DEV_LOGIN_LINKS?: string;
+  PREVIEW_KEY?: string;
   EMAIL_FROM?: string;
   RESEND_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;

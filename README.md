@@ -31,12 +31,27 @@ npm test
 npm run typecheck
 ```
 
-## Before deploying
+## Deploying
 
-- Create the database with `wrangler d1 create action-encyclopedia` and put its id in `wrangler.jsonc`.
-- Set `ADMIN_EMAILS` and `EMAIL_FROM` in `wrangler.jsonc`.
+The app runs on Cloudflare at https://action-encyclopedia.jamie-181.workers.dev, with the D1 database `action-encyclopedia`.
+
+```bash
+npm run deploy
+```
+
+The website's files are packed into the Worker script by `scripts/embed-static.mjs`, so one upload carries everything.
+
+The first account ever created on a site becomes its admin. Emails listed in `ADMIN_EMAILS` also become admins on first sign-in.
+
+### Preview sign-in
+
+Until sign-in emails are set up, the live site runs with `DEV_LOGIN_LINKS` on (`wrangler deploy --var DEV_LOGIN_LINKS:true`) and a `PREVIEW_KEY` secret. Only a visitor who opens the site with `?preview=<key>` in the address is shown a sign-in link on the page. Everyone else is refused.
+
+### Before opening to the public
+
 - Add secrets with `wrangler secret put`: `RESEND_API_KEY` for sign-in emails, and `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for Google sign-in.
-- Leave `DEV_LOGIN_LINKS` as `false`.
+- Set `EMAIL_FROM` in `wrangler.jsonc` to an address on a domain verified with the email service.
+- Deploy without `DEV_LOGIN_LINKS` and delete the `PREVIEW_KEY` secret.
 
 ## Layout
 

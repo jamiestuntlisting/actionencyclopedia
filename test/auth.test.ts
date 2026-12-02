@@ -7,6 +7,7 @@ afterEach(() => ctx.dispose());
 
 describe('email sign-in', () => {
   it('signs a new person in as a regular user on the free tier', async () => {
+    await client(ctx.env).signIn('boss@example.com');
     const c = client(ctx.env);
     expect(await c.me()).toBeNull();
     const res = await c.signIn('  Fan@Example.com ');
@@ -48,6 +49,17 @@ describe('email sign-in', () => {
     expect(await res.json()).not.toHaveProperty('devLink');
   });
 
+  it('on a public address, shows the link on the page only with the preview key', async () => {
+    const { default: app } = await import('../src/worker/index');
+    const ask = (env: object, body: object) =>
+      app.request('https://preview.example/api/auth/email/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'fan@example.com', ...body }) }, env);
+    expect((await ask(ctx.env, {})).status).toBe(503);
+    const keyed = { ...ctx.env, PREVIEW_KEY: 'sesame' };
+    expect((await ask(keyed, {})).status).toBe(503);
+    expect((await ask(keyed, { preview_key: 'wrong' })).status).toBe(503);
+    expect(await (await ask(keyed, { preview_key: 'sesame' })).json()).toHaveProperty('devLink');
+  });
+
   it('signs out', async () => {
     const c = client(ctx.env);
     await c.signIn('fan@example.com');
@@ -69,7 +81,17 @@ describe('roles', () => {
     expect((await c.me())?.role).toBe('admin');
   });
 
+  it('makes the first account on a new site an admin, and nobody after', async () => {
+    const first = client(ctx.env);
+    await first.signIn('owner@example.com');
+    expect((await first.me())?.role).toBe('admin');
+    const second = client(ctx.env);
+    await second.signIn('fan@example.com');
+    expect((await second.me())?.role).toBe('user');
+  });
+
   it('keeps admin screens from visitors and regular users', async () => {
+    await client(ctx.env).signIn('boss@example.com');
     const visitor = client(ctx.env);
     expect((await visitor.call('/api/admin/users')).status).toBe(401);
     const user = client(ctx.env);
@@ -80,6 +102,7 @@ describe('roles', () => {
   });
 
   it('lets an admin grant super user, and refuses unknown roles', async () => {
+    await client(ctx.env).signIn('owner@example.com');
     const fan = client(ctx.env);
     await fan.signIn('fan@example.com');
     const fanId = (await fan.me())!.id;

@@ -1,30 +1,71 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { ScreeningRoom } from './ScreeningRoom';
 import { Team } from './Team';
+import { linkProps, navigate, usePath } from './router';
 import { type Me, ROLE_NAMES, type Role, TIER_NAMES, type Tag, type UserRow, api } from './api';
 
+interface SceneCard { id: string; name: string; title_name: string; title_year: number | null; primary_action: string | null; violence_estimate: number | null; platform: string | null; video_id: string | null }
+
 export function App() {
+  const path = usePath();
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   useEffect(() => { api<{ user: Me | null }>('/api/me').then((r) => setMe(r.user)).catch(() => setMe(null)); }, []);
 
+  const scene = path.match(/^\/scene\/([\w-]+)$/);
+  if (scene) return <ScreeningRoom sceneId={scene[1]} />;
   if (me === undefined) return <main className="page"><p className="dim">Loading…</p></main>;
-  if (!me) return <SignIn />;
+  if (path === '/signin' && !me) return <SignIn />;
 
-  const signOut = async () => { await api('/api/auth/logout', {}); setMe(null); };
+  const signOut = async () => { await api('/api/auth/logout', {}); setMe(null); navigate('/'); };
+  const isTeam = me?.role === 'team' || me?.role === 'admin';
   return (
     <main className="page">
       <header className="bar">
-        <h1>Action Encyclopedia</h1>
-        <div className="who">
-          <span>{me.email}</span>
-          <span className="chip">{ROLE_NAMES[me.role]}</span>
-          <span className="chip">{TIER_NAMES[me.tier] ?? me.tier}</span>
-          <button onClick={signOut}>Sign out</button>
-        </div>
+        <h1><a className="brand" {...linkProps('/')}>Action Encyclopedia</a></h1>
+        <nav className="who">
+          {isTeam && <a {...linkProps('/team')}>Team</a>}
+          {me?.role === 'admin' && <a {...linkProps('/people')}>People</a>}
+          {me ? (
+            <>
+              <span className="dim">{me.email}</span>
+              <span className="chip">{ROLE_NAMES[me.role]}</span>
+              <span className="chip">{TIER_NAMES[me.tier] ?? me.tier}</span>
+              <button onClick={signOut}>Sign out</button>
+            </>
+          ) : <a className="button" {...linkProps('/signin')}>Sign in</a>}
+        </nav>
       </header>
-      {me.role === 'team' || me.role === 'admin' ? <Team /> : <p className="dim">The catalogue is being built. Browsing and the screening room come next.</p>}
-      <Vocabulary />
-      {me.role === 'admin' && <Users myId={me.id} />}
+      {path === '/team' && isTeam ? <><Team /><Vocabulary /></>
+        : path === '/people' && me?.role === 'admin' ? <Users myId={me.id} />
+        : <Browse />}
     </main>
+  );
+}
+
+function Browse() {
+  const [scenes, setScenes] = useState<SceneCard[] | null>(null);
+  useEffect(() => { api<{ scenes: SceneCard[] }>('/api/scenes').then((r) => setScenes(r.scenes)).catch(() => setScenes([])); }, []);
+  if (!scenes) return <p className="dim">Loading…</p>;
+  if (scenes.length === 0) return <p className="dim">No scenes yet. Team members add the first ones from the Team page.</p>;
+  return (
+    <section>
+      <h2>Scenes</h2>
+      <div className="cards">
+        {scenes.map((s) => (
+          <a key={s.id} className="card" {...linkProps(`/scene/${s.id}`)}>
+            <div className="thumb">
+              {s.platform === 'youtube' && s.video_id && <img alt="" loading="lazy" src={`https://i.ytimg.com/vi/${s.video_id}/hqdefault.jpg`} />}
+            </div>
+            <strong>{s.name}</strong>
+            <span className="dim">{s.title_name}{s.title_year ? ` (${s.title_year})` : ''}</span>
+            <span className="chips">
+              {s.primary_action && <span className="chip">{s.primary_action}</span>}
+              {s.violence_estimate && <span className="chip">Violence {s.violence_estimate}</span>}
+            </span>
+          </a>
+        ))}
+      </div>
+    </section>
   );
 }
 

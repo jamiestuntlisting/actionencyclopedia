@@ -144,7 +144,9 @@ async function actionTagIds(env: Env, raw: unknown): Promise<string[] | null> {
 
 async function loadScene(env: Env, id: string) {
   const scene = await env.DB.prepare(
-    `SELECT s.*, t.name AS title_name, t.year AS title_year FROM scenes s JOIN titles t ON t.id = s.title_id WHERE s.id = ?`,
+    `SELECT s.*, t.name AS title_name, t.year AS title_year, t.kind AS title_kind,
+            t.budget_amount, t.budget_currency, t.budget_year, t.budget_status
+     FROM scenes s JOIN titles t ON t.id = s.title_id WHERE s.id = ?`,
   )
     .bind(id)
     .first<Record<string, unknown>>();
@@ -160,7 +162,10 @@ async function loadScene(env: Env, id: string) {
   )
     .bind(id)
     .all();
-  return { ...scene, tags: tags.results, uploads: uploads.results };
+  const directors = await env.DB.prepare('SELECT director FROM title_directors WHERE title_id = ? ORDER BY director')
+    .bind(scene.title_id)
+    .all<{ director: string }>();
+  return { ...scene, directors: directors.results.map((r) => r.director), tags: tags.results, uploads: uploads.results };
 }
 
 catalogue.post('/scenes', requireRole('team'), async (c) => {
@@ -235,6 +240,32 @@ catalogue.get('/team/scenes', requireRole('super_user'), async (c) => {
      ORDER BY s.created_at DESC LIMIT 200`,
   ).all();
   return c.json({ scenes: results });
+});
+
+/** The public catalogue: published scenes, newest first, each with its best playable upload. */
+catalogue.get('/scenes', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT s.id, s.name, s.violence_estimate, t.name AS title_name, t.year AS title_year, g.name AS primary_action,
+            u.platform, u.video_id
+     FROM scenes s
+     JOIN titles t ON t.id = s.title_id
+     LEFT JOIN tags g ON g.id = s.primary_action_tag_id
+     LEFT JOIN uploads u ON u.id = (SELECT id FROM uploads WHERE scene_id = s.id AND playable = 1 ORDER BY rank LIMIT 1)
+     WHERE s.status = 'published'
+     ORDER BY s.created_at DESC, s.id LIMIT 60`,
+  ).all();
+  return c.json({ scenes: results });
+});
+
+/** The scene that plays after this one: the next older published scene, wrapping round to the newest. */
+catalogue.get('/scenes/:id/next', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT id FROM scenes WHERE status = 'published' ORDER BY created_at DESC, id",
+  ).all<{ id: string }>();
+  const ids = results.map((r) => r.id);
+  const at = ids.indexOf(c.req.param('id'));
+  const next = ids.length > 1 || at === -1 ? ids[(at + 1) % ids.length] : null;
+  return c.json({ id: next ?? null });
 });
 
 /** Anyone can read a published scene; unpublished ones are for super users and above. */

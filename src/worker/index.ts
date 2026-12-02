@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { auth, loadUser, requireRole } from './auth';
+import { catalogue } from './catalogue';
 import { type AppEnv, ROLES, type Role } from './env';
 
 const app = new Hono<AppEnv>();
@@ -50,6 +51,8 @@ app.post('/api/admin/users/:id/role', requireRole('admin'), async (c) => {
   if (!res.meta.changes) return c.json({ error: 'No such user.' }, 404);
   return c.json({ ok: true });
 });
+
+app.route('/api', catalogue);
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 

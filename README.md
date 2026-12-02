@@ -4,11 +4,14 @@ A public catalogue of action scenes from films, short films and shows, embedded 
 
 ## What is built
 
-Step 1 of the build order in SPEC.md section 15:
+Steps 1 and 2 of the build order in SPEC.md section 15:
 
 - The full database schema (`migrations/0001_init.sql`) and the starting tag menus (`migrations/0002_seed_vocabulary.sql`).
 - Sign-in by emailed link and by Google, with sessions.
 - The four roles, with an admin screen to grant them.
+- Team screens to add a film or show (looked up on Wikidata or entered by hand), add a scene from a YouTube or Vimeo link, and edit a scene.
+
+Not built yet: the screening room, browsing, ratings, the review queue, the daily collector, lists, screenshots, tiers and credits.
 
 ## Run it locally
 

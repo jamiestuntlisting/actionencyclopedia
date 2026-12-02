@@ -7,9 +7,9 @@ export const ROLE_NAMES: Record<Role, string> = { user: 'Regular user', super_us
 export const TIER_NAMES: Record<string, string> = { student_film: 'Student Film', indie: 'Indie', blockbuster: 'Blockbuster' };
 
 /** Calls the API and returns its JSON, throwing the server's message on failure. */
-export async function api<T>(path: string, body?: unknown): Promise<T> {
+export async function api<T>(path: string, body?: unknown, method = 'POST'): Promise<T> {
   const res = await fetch(path, body === undefined ? undefined : {
-    method: 'POST',
+    method,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });

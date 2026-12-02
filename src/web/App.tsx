@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { Team } from './Team';
 import { type Me, ROLE_NAMES, type Role, TIER_NAMES, type Tag, type UserRow, api } from './api';
 
 export function App() {
@@ -20,7 +21,7 @@ export function App() {
           <button onClick={signOut}>Sign out</button>
         </div>
       </header>
-      <p className="dim">The catalogue is not built yet. This page shows the foundations: your account, the tag menus and, for admins, roles.</p>
+      {me.role === 'team' || me.role === 'admin' ? <Team /> : <p className="dim">The catalogue is being built. Browsing and the screening room come next.</p>}
       <Vocabulary />
       {me.role === 'admin' && <Users myId={me.id} />}
     </main>

@@ -1,0 +1,27 @@
+{
+  "name": "action-encyclopedia",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "action-encyclopedia",
+      // Replace with the id printed by `wrangler d1 create action-encyclopedia`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // Comma-separated emails that become admins when they first sign in.
+    "ADMIN_EMAILS": "",
+    // "true" returns the sign-in link in the API response instead of emailing it. Local development only.
+    "DEV_LOGIN_LINKS": "false",
+    "EMAIL_FROM": "Action Encyclopedia <signin@example.com>"
+  }
+}

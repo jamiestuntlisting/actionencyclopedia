@@ -1,0 +1,35 @@
+/* A dark room by design: the product is a screening room. Palette matches the screening room prototype. */
+:root {
+  color-scheme: dark;
+  --bg: #12100e; --panel: #1c1917; --line: #322c27;
+  --fg: #ece6dd; --dim: #9a9086; --amber: #e8a33d; --red: #e2725b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+.page { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 24px; }
+.page.narrow { max-width: 420px; padding-top: 12vh; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 0 0 12px; font-weight: 500; }
+h3 { font-size: 14px; margin: 0 0 6px; }
+p { margin: 0; }
+.dim { color: var(--dim); }
+.error { color: var(--red); }
+.bar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; }
+.who { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 12px; }
+.group { margin-bottom: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+label { font-size: 13px; color: var(--dim); }
+input, select, button, .button {
+  font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px;
+}
+button, .button { cursor: pointer; text-align: center; text-decoration: none; }
+button:hover, .button:hover { border-color: var(--dim); }
+button.primary { background: var(--amber); border-color: var(--amber); color: var(--bg); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+a { color: var(--amber); }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 12px; color: var(--dim); font-weight: 500; }

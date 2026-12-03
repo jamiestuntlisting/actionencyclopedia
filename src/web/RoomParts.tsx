@@ -104,7 +104,26 @@ export function Sidebar({ sceneId, room, time, labelling, setLabelling, onSeek, 
         </form>
       )}
       {error && <p className="dim" role="status">{error}</p>}
+      {!room.can.sign_in && <Correction sceneId={sceneId} />}
     </aside>
+  );
+}
+
+/** "Suggest a correction": sends a note to the review queue. Filmmakers use it to send their film's budget. */
+function Correction({ sceneId }: { sceneId: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [status, setStatus] = useState('');
+  if (!open) return <p className="small">{status ? <span className="dim">{status}</span> : <button type="button" className="link" onClick={() => setOpen(true)}>Suggest a correction</button>}</p>;
+  return (
+    <form className="comment-form" onSubmit={(e) => {
+      e.preventDefault();
+      api(`/api/scenes/${sceneId}/corrections`, { message: text }).then(() => { setOpen(false); setText(''); setStatus('Sent to the team. Thank you.'); }).catch((err) => setStatus((err as Error).message));
+    }}>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={1000} placeholder="What should change? For a budget, say where the figure comes from." aria-label="Suggested correction" />
+      <div className="row"><button type="submit" disabled={!text.trim()}>Send to the team</button><button type="button" onClick={() => setOpen(false)}>Cancel</button></div>
+      {status && <p className="dim" role="status">{status}</p>}
+    </form>
   );
 }
 

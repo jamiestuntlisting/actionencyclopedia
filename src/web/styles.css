@@ -42,7 +42,7 @@ th { font-size: 12px; color: var(--dim); font-weight: 500; }
 fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; display: grid; gap: 12px; min-width: 0; }
 legend { font-size: 13px; color: var(--dim); padding: 0 6px; }
 .chip.pick { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; color: var(--fg); }
-.chip.pick.on { border-color: var(--amber); color: var(--amber); }
+.chip.pick.on { border-color: var(--amber); color: var(--amber); background: transparent; }
 .chip.pick input { padding: 0; accent-color: var(--amber); }
 .hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .hits button { width: 100%; text-align: left; }
@@ -150,3 +150,4 @@ button:disabled { opacity: .45; cursor: default; }
 .overlay.in-side .panel { width: 100%; border: 0; padding: 4px; }
 .overlay.in-side .five { flex-wrap: wrap; }
 @media (max-width: 720px) { .overlay.in-side { left: 0; width: auto; top: 42%; border-top: 1px solid var(--line); } }
+.stack { display: grid; gap: 12px; }

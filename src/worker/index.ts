@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { auth, loadUser, requireRole } from './auth';
 import { browse } from './browse';
 import { room } from './room';
+import { review } from './review';
 import { catalogue } from './catalogue';
 import { type AppEnv, ROLES, type Role } from './env';
 
@@ -30,7 +31,10 @@ app.get('/api/tags', async (c) => {
 
 app.get('/api/admin/users', requireRole('admin'), async (c) => {
   const { results } = await c.env.DB.prepare(
-    'SELECT id, email, role, tier, created_at FROM users ORDER BY created_at DESC LIMIT 500',
+    // Tag and key moment counts rank the candidates for super user.
+    `SELECT u.id, u.email, u.role, u.tier, u.created_at,
+            (SELECT COUNT(*) FROM scene_tags st WHERE st.applied_by = u.id) + (SELECT COUNT(*) FROM key_moments k WHERE k.added_by = u.id) AS contributions
+     FROM users u ORDER BY contributions DESC, u.created_at DESC LIMIT 500`,
   ).all();
   return c.json({ users: results });
 });
@@ -56,6 +60,7 @@ app.post('/api/admin/users/:id/role', requireRole('admin'), async (c) => {
 
 app.route('/api', browse);
 app.route('/api', room);
+app.route('/api', review);
 app.route('/api', catalogue);
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));

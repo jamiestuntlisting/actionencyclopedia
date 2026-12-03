@@ -168,39 +168,48 @@ async function loadScene(env: Env, id: string) {
   return { ...scene, directors: directors.results.map((r) => r.director), tags: tags.results, uploads: uploads.results };
 }
 
-catalogue.post('/scenes', requireRole('team'), async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+/**
+ * Adds a published scene with its first upload. Used when a team member adds one by hand and when
+ * the review queue accepts a submitted video. Returns the new scene's id, or an error to show.
+ */
+export async function createScene(env: Env, body: Record<string, unknown>, addedBy: string | null): Promise<{ id: string } | { error: string; status: 400 | 409; id?: string }> {
   const name = text(body.name);
   const video = parseVideoUrl(String(body.video_url ?? ''));
-  const tags = await actionTagIds(c.env, body.action_tag_ids);
-  if (!name) return c.json({ error: 'A scene needs a name.' }, 400);
-  if (!video) return c.json({ error: 'Paste a YouTube or Vimeo link to a single video.' }, 400);
-  if (!tags?.length) return c.json({ error: 'Pick at least one action type from the menu.' }, 400);
+  const tags = await actionTagIds(env, body.action_tag_ids);
+  if (!name) return { error: 'A scene needs a name.', status: 400 };
+  if (!video) return { error: 'Paste a YouTube or Vimeo link to a single video.', status: 400 };
+  if (!tags?.length) return { error: 'Pick at least one action type from the menu.', status: 400 };
   const primary = tags.includes(String(body.primary_action_tag_id)) ? String(body.primary_action_tag_id) : tags[0];
 
-  const title = await c.env.DB.prepare('SELECT id FROM titles WHERE id = ?').bind(String(body.title_id ?? '')).first();
-  if (!title) return c.json({ error: 'Choose the film or show this scene is from.' }, 400);
-  const taken = await c.env.DB.prepare('SELECT scene_id FROM uploads WHERE platform = ? AND video_id = ?')
+  const title = await env.DB.prepare('SELECT id FROM titles WHERE id = ?').bind(String(body.title_id ?? '')).first();
+  if (!title) return { error: 'Choose the film or show this scene is from.', status: 400 };
+  const taken = await env.DB.prepare('SELECT scene_id FROM uploads WHERE platform = ? AND video_id = ?')
     .bind(video.platform, video.videoId)
     .first<{ scene_id: string }>();
-  if (taken) return c.json({ error: 'This video is already in the catalogue.', id: taken.scene_id }, 409);
+  if (taken) return { error: 'This video is already in the catalogue.', status: 409, id: taken.scene_id };
 
   const id = crypto.randomUUID();
-  const user = c.get('user')!;
   const violence = int(body.violence_estimate);
-  await c.env.DB.batch([
-    c.env.DB.prepare(
+  await env.DB.batch([
+    env.DB.prepare(
       `INSERT INTO scenes (id, title_id, name, primary_action_tag_id, violence_estimate, season, episode, episode_director, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'published', ?)`,
     ).bind(id, body.title_id, name, primary, violence && violence >= 1 && violence <= 5 ? violence : null, int(body.season), int(body.episode), text(body.episode_director), now()),
-    c.env.DB.prepare(
+    env.DB.prepare(
       'INSERT INTO uploads (id, scene_id, platform, video_id, rank, refreshed_at, added_by) VALUES (?, ?, ?, ?, 0, ?, ?)',
-    ).bind(crypto.randomUUID(), id, video.platform, video.videoId, now(), user.id),
+    ).bind(crypto.randomUUID(), id, video.platform, video.videoId, now(), addedBy),
     ...tags.map((tag) =>
-      c.env.DB.prepare("INSERT INTO scene_tags (scene_id, tag_id, applied_by, state, created_at) VALUES (?, ?, ?, 'published', ?)").bind(id, tag, user.id, now()),
+      env.DB.prepare("INSERT INTO scene_tags (scene_id, tag_id, applied_by, state, created_at) VALUES (?, ?, ?, 'published', ?)").bind(id, tag, addedBy ?? '', now()),
     ),
   ]);
-  return c.json({ scene: await loadScene(c.env, id) }, 201);
+  return { id };
+}
+
+catalogue.post('/scenes', requireRole('team'), async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const made = await createScene(c.env, body, c.get('user')!.id);
+  if ('error' in made) return c.json({ error: made.error, id: made.id }, made.status);
+  return c.json({ scene: await loadScene(c.env, made.id) }, 201);
 });
 
 catalogue.put('/scenes/:id', requireRole('super_user'), async (c) => {

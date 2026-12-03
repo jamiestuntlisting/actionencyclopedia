@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Browse } from './Browse';
+import { AddVideo, Channels, Review } from './Review';
 import { ScreeningRoom } from './ScreeningRoom';
 import { Team } from './Team';
 import { linkProps, navigate, usePath } from './router';
@@ -10,18 +11,23 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   useEffect(() => { api<{ user: Me | null }>('/api/me').then((r) => setMe(r.user)).catch(() => setMe(null)); }, []);
 
+  const isTeam = me?.role === 'team' || me?.role === 'admin';
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => { if (isTeam) api<{ count: number }>('/api/review/count').then((r) => setWaiting(r.count)).catch(() => {}); }, [isTeam, path]);
+
   const scene = path.match(/^\/scene\/([\w-]+)$/);
   if (scene) return <ScreeningRoom sceneId={scene[1]} />;
   if (me === undefined) return <main className="page"><p className="dim">Loading…</p></main>;
   if (path === '/signin' && !me) return <SignIn />;
 
   const signOut = async () => { await api('/api/auth/logout', {}); setMe(null); navigate('/'); };
-  const isTeam = me?.role === 'team' || me?.role === 'admin';
   return (
     <main className={`page ${path === '/' ? 'wide-page' : ''}`}>
       <header className="bar">
         <h1><a className="brand" {...linkProps('/')}>Action Encyclopedia</a></h1>
         <nav className="who">
+          {me && !isTeam && <a {...linkProps('/add')}>Add a video</a>}
+          {isTeam && <a {...linkProps('/review')}>Review{waiting > 0 && ` (${waiting})`}</a>}
           {isTeam && <a {...linkProps('/team')}>Team</a>}
           {me?.role === 'admin' && <a {...linkProps('/people')}>People</a>}
           {me ? (
@@ -35,7 +41,9 @@ export function App() {
         </nav>
       </header>
       {path === '/team' && isTeam ? <><Team /><Vocabulary /></>
-        : path === '/people' && me?.role === 'admin' ? <Users myId={me.id} />
+        : path === '/review' && isTeam ? <Review />
+        : path === '/add' && me ? <AddVideo />
+        : path === '/people' && me?.role === 'admin' ? <><Users myId={me.id} /><Channels /></>
         : <Browse />}
     </main>
   );
@@ -129,15 +137,17 @@ function Users({ myId }: { myId: string }) {
   return (
     <section>
       <h2>People and roles</h2>
+      <p className="dim">People who have tagged the most are listed first: they are the candidates for super user.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="scroll">
         <table>
-          <thead><tr><th>Email</th><th>Tier</th><th>Role</th></tr></thead>
+          <thead><tr><th>Email</th><th>Tier</th><th>Tags and key moments added</th><th>Role</th></tr></thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.id}>
                 <td>{u.email}{u.id === myId && <span className="dim"> (you)</span>}</td>
                 <td>{TIER_NAMES[u.tier] ?? u.tier}</td>
+                <td>{u.contributions ?? 0}</td>
                 <td>
                   <select aria-label={`Role for ${u.email}`} value={u.role} onChange={(e) => change(u.id, e.target.value as Role)}>
                     {(Object.keys(ROLE_NAMES) as Role[]).map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}

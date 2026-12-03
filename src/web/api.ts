@@ -1,7 +1,7 @@
 export type Role = 'user' | 'super_user' | 'team' | 'admin';
 export interface Me { id: string; email: string; role: Role; tier: string; credit_balance: number }
 export interface Tag { id: string; kind: 'action_type' | 'style'; name: string; grp: string }
-export interface UserRow { id: string; email: string; role: Role; tier: string }
+export interface UserRow { id: string; email: string; role: Role; tier: string; contributions?: number }
 
 export const ROLE_NAMES: Record<Role, string> = { user: 'Regular user', super_user: 'Super user', team: 'Team member', admin: 'Admin' };
 export const TIER_NAMES: Record<string, string> = { student_film: 'Student Film', indie: 'Indie', blockbuster: 'Blockbuster' };

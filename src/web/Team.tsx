@@ -32,7 +32,7 @@ export function Team() {
 
   return (
     <>
-      <AddTitle onSaved={reload} />
+      <AddTitle titles={titles} onSaved={reload} />
       <SceneForm key={editing ?? 'new'} titles={titles} sceneId={editing} onSaved={() => { setEditing(null); reload(); }} onCancel={() => setEditing(null)} />
       <section>
         <h2>Scenes in the catalogue</h2>
@@ -60,7 +60,8 @@ export function Team() {
   );
 }
 
-function AddTitle({ onSaved }: { onSaved: () => void }) {
+function AddTitle({ titles, onSaved }: { titles: TitleRow[]; onSaved: () => void }) {
+  const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [form, setForm] = useState<typeof EMPTY_TITLE | null>(null);
@@ -85,13 +86,29 @@ function AddTitle({ onSaved }: { onSaved: () => void }) {
       setHits(null);
     } catch (err) { fail(err); }
   };
+  const edit = async (id: string) => {
+    setMessage(null);
+    if (!id) return;
+    try {
+      const { title: t } = await api<{ title: any }>(`/api/titles/${id}`);
+      const s = (v: unknown) => (v == null ? '' : String(v));
+      setForm({
+        wikidata_id: s(t.wikidata_id), kind: t.kind, name: t.name, year: s(t.year), genres: t.genres.join(', '), countries: t.countries.join(', '),
+        directors: t.directors.join(', '), original_language: s(t.original_language), stunt_coordinator: s(t.stunt_coordinator),
+        fight_choreographer: s(t.fight_choreographer), second_unit_director: s(t.second_unit_director), budget_amount: s(t.budget_amount),
+        budget_currency: t.budget_currency ?? 'USD', budget_year: s(t.budget_year), budget_source: s(t.budget_source),
+        budget_status: t.budget_status === 'unknown' ? 'confirmed' : t.budget_status,
+      });
+      setEditing(id); setHits(null);
+    } catch (err) { fail(err); }
+  };
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!form) return;
     try {
-      await api('/api/titles', { ...form, genres: split(form.genres), countries: split(form.countries), directors: split(form.directors) });
+      await api(editing ? `/api/titles/${editing}` : '/api/titles', { ...form, genres: split(form.genres), countries: split(form.countries), directors: split(form.directors) }, editing ? 'PUT' : 'POST');
       setMessage({ text: `Saved ${form.name}.` });
-      setForm(null); setQuery(''); onSaved();
+      setForm(null); setEditing(null); setQuery(''); onSaved();
     } catch (err) { fail(err); }
   };
   const field = (key: keyof typeof EMPTY_TITLE, label: string, type = 'text') => (
@@ -103,7 +120,7 @@ function AddTitle({ onSaved }: { onSaved: () => void }) {
 
   return (
     <section>
-      <h2>Add a film or show</h2>
+      <h2>{editing ? 'Edit a film or show' : 'Add a film or show'}</h2>
       <div className="panel">
         {!form && (
           <>
@@ -112,6 +129,15 @@ function AddTitle({ onSaved }: { onSaved: () => void }) {
               <button className="primary" type="submit">Search</button>
               <button type="button" onClick={() => setForm({ ...EMPTY_TITLE, name: query })}>Enter by hand</button>
             </form>
+            {titles.length > 0 && (
+              <div className="field">
+                <label htmlFor="t-edit">Or edit one already in the catalogue (credits, budget and the rest)</label>
+                <select id="t-edit" value="" onChange={(e) => edit(e.target.value)}>
+                  <option value="">Choose…</option>
+                  {titles.map((t) => <option key={t.id} value={t.id}>{t.name}{t.year ? ` (${t.year})` : ''}</option>)}
+                </select>
+              </div>
+            )}
             {hits && (hits.length === 0 ? <p className="dim">No matches. Try another spelling, or enter it by hand.</p> : (
               <ul className="hits">{hits.map((h) => <li key={h.id}><button onClick={() => pick(h.id)}><strong>{h.label}</strong> <span className="dim">{h.description}</span></button></li>)}</ul>
             ))}
@@ -146,7 +172,7 @@ function AddTitle({ onSaved }: { onSaved: () => void }) {
             </div>
             <div className="row wide">
               <button className="primary" type="submit">Save film</button>
-              <button type="button" onClick={() => setForm(null)}>Cancel</button>
+              <button type="button" onClick={() => { setForm(null); setEditing(null); }}>Cancel</button>
             </div>
           </form>
         )}

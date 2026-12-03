@@ -54,6 +54,17 @@ describe('review queue', () => {
     expect(await count()).toBe(0);
   });
 
+  it('publishes a collector find under the film it already matched, with no film picked', async () => {
+    const matched = (await json(team.post('/api/titles', { name: 'El Mariachi', year: 1992, wikidata_id: 'Q840297' }))).title.id;
+    const payload = { platform: 'youtube', video_id: 'ccccccccccc', film_name: 'El Mariachi', wikidata_id: 'Q840297', scene_name: 'Bar shootout', action_tag_ids: ['action_type:gunfight'] };
+    await ctx.env.DB.prepare("INSERT INTO review_items (id, kind, payload, created_at) VALUES ('find-1', 'new_find', ?, 1)").bind(JSON.stringify(payload)).run();
+    expect((await queue()).videos[0]).toMatchObject({ kind: 'new_find', wikidata_id: 'Q840297' });
+    const res = await team.post('/api/review/videos/find-1', { name: 'Bar shootout', action_tag_ids: ['action_type:gunfight'] });
+    expect(res.status).toBe(201);
+    const scene = await ctx.env.DB.prepare('SELECT title_id FROM scenes WHERE id = ?').bind((await json(res)).scene_id).first<{ title_id: string }>();
+    expect(scene?.title_id).toBe(matched);
+  });
+
   it('rejects a submitted video', async () => {
     await fan.post('/api/videos/submit', { video_url: 'https://vimeo.com/123456', film_name: 'Some compilation' });
     const id = (await queue()).videos[0].id;

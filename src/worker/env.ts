@@ -9,6 +9,10 @@ export interface Env {
   RESEND_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** The daily collector's password for the private interface. */
+  COLLECTOR_KEY?: string;
+  YOUTUBE_API_KEY?: string;
+  VIMEO_TOKEN?: string;
 }
 
 export interface User {

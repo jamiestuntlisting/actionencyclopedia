@@ -3,6 +3,8 @@
   "main": "src/worker/entry.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
+  // Keep anything added by hand in the Cloudflare dashboard when deploying.
+  "keep_vars": true,
   "preview_urls": false,
   "d1_databases": [
     {

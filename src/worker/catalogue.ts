@@ -78,6 +78,20 @@ function titleFields(body: Record<string, unknown>) {
   };
 }
 
+/** Stores a new film or show and returns its id. The caller has checked the name and that it is not a duplicate. */
+export async function insertTitle(env: Env, body: Record<string, unknown>): Promise<string> {
+  const f = titleFields(body);
+  const id = crypto.randomUUID();
+  const cols = Object.keys(f);
+  await env.DB.prepare(`INSERT INTO titles (id, ${cols.join(', ')}, created_at) VALUES (?, ${cols.map(() => '?').join(', ')}, ?)`)
+    .bind(id, ...Object.values(f), now())
+    .run();
+  await replaceMany(env, 'title_genres', 'genre', id, list(body.genres));
+  await replaceMany(env, 'title_countries', 'country', id, list(body.countries));
+  await replaceMany(env, 'title_directors', 'director', id, list(body.directors));
+  return id;
+}
+
 catalogue.post('/titles', requireRole('team'), async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const f = titleFields(body);
@@ -86,14 +100,7 @@ catalogue.post('/titles', requireRole('team'), async (c) => {
     const dupe = await c.env.DB.prepare('SELECT id FROM titles WHERE wikidata_id = ?').bind(f.wikidata_id).first<{ id: string }>();
     if (dupe) return c.json({ error: 'This film is already in the catalogue.', id: dupe.id }, 409);
   }
-  const id = crypto.randomUUID();
-  const cols = Object.keys(f);
-  await c.env.DB.prepare(`INSERT INTO titles (id, ${cols.join(', ')}, created_at) VALUES (?, ${cols.map(() => '?').join(', ')}, ?)`)
-    .bind(id, ...Object.values(f), now())
-    .run();
-  await replaceMany(c.env, 'title_genres', 'genre', id, list(body.genres));
-  await replaceMany(c.env, 'title_countries', 'country', id, list(body.countries));
-  await replaceMany(c.env, 'title_directors', 'director', id, list(body.directors));
+  const id = await insertTitle(c.env, body);
   return c.json({ title: await loadTitle(c.env, id) }, 201);
 });
 
@@ -153,7 +160,7 @@ async function loadScene(env: Env, id: string) {
   if (!scene) return null;
   const tags = await env.DB.prepare(
     `SELECT g.id, g.kind, g.name FROM scene_tags st JOIN tags g ON g.id = st.tag_id
-     WHERE st.scene_id = ? AND st.state = 'published' ORDER BY g.position`,
+     WHERE st.scene_id = ? AND (st.state = 'published' OR (st.state = 'suggested' AND g.kind = 'action_type')) ORDER BY g.position`,
   )
     .bind(id)
     .all();
@@ -172,7 +179,8 @@ async function loadScene(env: Env, id: string) {
  * Adds a published scene with its first upload. Used when a team member adds one by hand and when
  * the review queue accepts a submitted video. Returns the new scene's id, or an error to show.
  */
-export async function createScene(env: Env, body: Record<string, unknown>, addedBy: string | null): Promise<{ id: string } | { error: string; status: 400 | 409; id?: string }> {
+export interface UploadFacts { channel_id?: string | null; channel_name?: string | null; duration_seconds?: number | null; tagState?: 'published' | 'suggested' }
+export async function createScene(env: Env, body: Record<string, unknown>, addedBy: string | null, facts: UploadFacts = {}): Promise<{ id: string } | { error: string; status: 400 | 409; id?: string }> {
   const name = text(body.name);
   const video = parseVideoUrl(String(body.video_url ?? ''));
   const tags = await actionTagIds(env, body.action_tag_ids);
@@ -196,10 +204,10 @@ export async function createScene(env: Env, body: Record<string, unknown>, added
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'published', ?)`,
     ).bind(id, body.title_id, name, primary, violence && violence >= 1 && violence <= 5 ? violence : null, int(body.season), int(body.episode), text(body.episode_director), now()),
     env.DB.prepare(
-      'INSERT INTO uploads (id, scene_id, platform, video_id, rank, refreshed_at, added_by) VALUES (?, ?, ?, ?, 0, ?, ?)',
-    ).bind(crypto.randomUUID(), id, video.platform, video.videoId, now(), addedBy),
+      'INSERT INTO uploads (id, scene_id, platform, video_id, channel_id, channel_name, duration_seconds, rank, refreshed_at, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
+    ).bind(crypto.randomUUID(), id, video.platform, video.videoId, facts.channel_id ?? null, facts.channel_name ?? null, facts.duration_seconds ?? null, now(), addedBy),
     ...tags.map((tag) =>
-      env.DB.prepare("INSERT INTO scene_tags (scene_id, tag_id, applied_by, state, created_at) VALUES (?, ?, ?, 'published', ?)").bind(id, tag, addedBy ?? '', now()),
+      env.DB.prepare('INSERT INTO scene_tags (scene_id, tag_id, applied_by, state, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, tag, addedBy ?? '', facts.tagState ?? 'published', now()),
     ),
   ]);
   return { id };

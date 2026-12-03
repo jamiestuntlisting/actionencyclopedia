@@ -297,7 +297,7 @@ All research was read from search-result excerpts, because the official document
 - YouTube's search allowance, the 30-day refresh rule and the embeddable flag.
 - Both platforms' rules against covering the player, which constrain the screening room's fading overlays.
 - The tab-sharing capture method and its browser support. Test it against the real players early.
-- Vimeo's free search access, which was never confirmed.
+- Vimeo's free search access: a search with a personal access token worked when the collector was built, but the allowance and terms are unread.
 - **Inflation and exchange-rate tables.** The figures seeded in `migrations/0003_seed_money_tables.sql` were entered from memory, not downloaded. Exchange rates cover nine currencies from 1990; earlier years use the nearest year held. Check both tables against published sources before launch.
 
 ### 13.3 Not yet decided

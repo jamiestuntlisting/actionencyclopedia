@@ -110,8 +110,8 @@ review.post('/review/videos/:id', requireRole('team'), async (c) => {
     await decide(c, c.req.param('id'), 'rejected', user.id).run();
     return c.json({ ok: true });
   }
-  const p = JSON.parse(item.payload) as { platform: string; video_id: string; scene_name: string | null; action_tag_ids: string[] };
-  const made = await createScene(c.env, { ...body, video_url: videoUrl(p.platform, p.video_id) }, item.proposed_by);
+  const p = JSON.parse(item.payload) as { platform: string; video_id: string; scene_name: string | null; action_tag_ids: string[]; channel_id?: string; channel_name?: string; duration_seconds?: number };
+  const made = await createScene(c.env, { ...body, video_url: videoUrl(p.platform, p.video_id) }, item.proposed_by, p);
   if ('error' in made) return c.json({ error: made.error }, made.status);
   const same = body.name === p.scene_name && JSON.stringify([...((body.action_tag_ids as string[]) ?? [])].sort()) === JSON.stringify([...p.action_tag_ids].sort());
   await decide(c, c.req.param('id'), same ? 'confirmed' : 'corrected', user.id).run();

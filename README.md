@@ -14,6 +14,7 @@ Steps 1 and 2 of the build order in SPEC.md section 15:
 - The browse page (`/`): search, filters with counts beside each choice, removable filter chips, sorting, and the budget slider with its inflation and unknown-budget boxes. Scenes opened from a filtered page play through that same filtered set. Not yet here: featured lists (they come with lists) and locks on filters for free users (they come with tiers).
 - In the screening room: the three-tap rating before the next scene, style tags (T), key moments (M to star, J and L to jump) with ticks on the timeline, public comments with report and hide, and team notes. A regular user's tags and key moments are visible only to them, a super user's wait for approval, and a team member's are published. Panels open over the sidebar, not over the player. Not yet here: approving what waits (review queue), credits for tagging and the paid lock on labels (tiers).
 - The review queue (`/review`, team and admins): videos people submit (accept with corrections, or reject), suggested corrections, super users' style tags and key moments, and reported comments. Signed-in people get an "Add a video" page and a "Suggest a correction" link on every scene. Admins manage the approved channel list and see people ranked by how much they have tagged. Not yet here: finds from the collector (it uses the same queue), re-ranking a scene's uploads, and credits for accepted videos.
+- The daily collector. In the app: a private interface at `/api/collector` (it needs the `COLLECTOR_KEY` secret) to search YouTube and Vimeo, look up a film, submit a find, record the day's theme and refresh older videos. It needs the `YOUTUBE_API_KEY` and `VIMEO_TOKEN` secrets. In `collector-skill/`: the Claude Cowork skill that runs the daily search. The interface has been tried against the real YouTube, Vimeo and Wikidata; the skill has not yet been run in Cowork.
 - Inflation and exchange-rate tables (`migrations/0003_seed_money_tables.sql`). **These figures were typed in from memory and must be checked against published tables before launch.**
 
 Not built yet: the screening room, browsing, ratings, the review queue, the daily collector, lists, screenshots, tiers and credits.
@@ -64,4 +65,5 @@ Until sign-in emails are set up, the live site runs with `DEV_LOGIN_LINKS` on (`
 - `src/web`: the website (React).
 - `migrations`: database changes, applied in order.
 - `test`: server tests, run against an in-memory database.
+- `collector-skill`: the Claude Cowork skill for the daily collector. Copy `config.example.json` to `config.json` and add the collector key; `config.json` is never committed.
 - `prototypes`: throwaway prototypes kept for reference.

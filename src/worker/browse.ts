@@ -69,9 +69,10 @@ async function loadItems(env: Env): Promise<{ items: Item[]; tagNames: Map<strin
               t.budget_amount, t.budget_currency, t.budget_year, t.budget_status, u.platform, u.video_id
        FROM scenes s JOIN titles t ON t.id = s.title_id
        LEFT JOIN uploads u ON u.id = (SELECT id FROM uploads WHERE scene_id = s.id AND playable = 1 ORDER BY rank LIMIT 1)
-       WHERE s.status = 'published'`,
+       WHERE s.status = 'published' AND u.id IS NOT NULL`,
     ),
-    db.prepare("SELECT scene_id AS k, tag_id AS v FROM scene_tags WHERE state = 'published'"),
+    // The collector's action types count for filtering even before people have confirmed them.
+    db.prepare("SELECT scene_id AS k, tag_id AS v FROM scene_tags WHERE state IN ('published', 'suggested')"),
     db.prepare('SELECT title_id AS k, genre AS v FROM title_genres'),
     db.prepare('SELECT title_id AS k, country AS v FROM title_countries'),
     db.prepare('SELECT title_id AS k, director AS v FROM title_directors'),

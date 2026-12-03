@@ -3,3 +3,4 @@ dist
 .wrangler
 .dev.vars
 src/worker/static.generated.ts
+collector-skill/config.json

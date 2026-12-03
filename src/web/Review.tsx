@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { type Tag, api } from './api';
 import { linkProps } from './router';
 
-interface Video { id: string; kind: string; by: string; film_name: string; scene_name: string | null; action_tag_ids: string[]; note: string | null; url: string; violence_estimate?: number }
+interface Video { id: string; kind: string; by: string; video_title?: string; channel_name?: string | null; film_name: string; scene_name: string | null; action_tag_ids: string[]; note: string | null; url: string; violence_estimate?: number }
 interface Queue {
   videos: Video[];
   corrections: { id: string; by: string; scene_id: string; scene_name: string; message: string }[];
@@ -138,7 +138,8 @@ function VideoItem({ v, titles, tags, onDone }: { v: Video; titles: TitleRow[]; 
   return (
     <form className="panel grid" onSubmit={(e) => { e.preventDefault(); send({ title_id: chosen, name, action_tag_ids: picked, violence_estimate: violence }); }}>
       <p className="wide">
-        <a href={v.url} target="_blank" rel="noreferrer">Watch the video</a> <span className="dim">· from {v.by} · they say it is from “{v.film_name}”</span>
+        <a href={v.url} target="_blank" rel="noreferrer">Watch the video</a> <span className="dim">· from {v.by} · {v.kind === 'new_find' ? 'its guess for the film is' : 'they say it is from'} “{v.film_name}”</span>
+        {v.video_title && <><br /><span className="dim">Video title: {v.video_title}{v.channel_name ? ` · channel: ${v.channel_name}` : ''}</span></>}
         {v.note && <><br /><span className="dim">Note: {v.note}</span></>}
       </p>
       <div className="field">

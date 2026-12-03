@@ -14,6 +14,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Screenshots people take. Private: served only through the app, to their owner.
+  "r2_buckets": [{ "binding": "SHOTS", "bucket_name": "action-encyclopedia-screenshots" }],
   "vars": {
     // Comma-separated emails that become admins when they first sign in.
     "ADMIN_EMAILS": "",

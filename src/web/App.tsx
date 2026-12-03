@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Browse } from './Browse';
 import { ListPage, MyLists } from './Lists';
+import { MyShots } from './Shots';
 import { AddVideo, Channels, Review } from './Review';
 import { ScreeningRoom } from './ScreeningRoom';
 import { Team } from './Team';
@@ -28,6 +29,7 @@ export function App() {
         <h1><a className="brand" {...linkProps('/')}>Action Encyclopedia</a></h1>
         <nav className="who">
           {me && <a {...linkProps('/lists')}>Lists</a>}
+          {me && <a {...linkProps('/screenshots')}>Screenshots</a>}
           {me && !isTeam && <a {...linkProps('/add')}>Add a video</a>}
           {isTeam && <a {...linkProps('/review')}>Review{waiting > 0 && ` (${waiting})`}</a>}
           {isTeam && <a {...linkProps('/team')}>Team</a>}
@@ -46,6 +48,7 @@ export function App() {
         : path === '/review' && isTeam ? <Review />
         : path === '/add' && me ? <AddVideo />
         : path === '/lists' && me ? <MyLists />
+        : path === '/screenshots' && me ? <MyShots />
         : path.startsWith('/list/') ? <ListPage id={path.slice(6)} />
         : path === '/people' && me?.role === 'admin' ? <><Users myId={me.id} /><Channels /></>
         : <Browse />}

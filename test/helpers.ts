@@ -9,6 +9,7 @@ export async function makeEnv(vars: Partial<Env> = {}) {
     modules: true,
     script: 'export default { fetch() { return new Response(null); } }',
     d1Databases: { DB: crypto.randomUUID() },
+    r2Buckets: ['SHOTS'],
   });
   const db = (await mf.getD1Database('DB')) as unknown as D1Database;
   for (const file of readdirSync('migrations').sort()) {
@@ -16,7 +17,7 @@ export async function makeEnv(vars: Partial<Env> = {}) {
     const statements = sql.split(/;\s*$/m).map((s) => s.trim()).filter(Boolean);
     await db.batch(statements.map((s) => db.prepare(s)));
   }
-  const env: Env = { DB: db, DEV_LOGIN_LINKS: 'true', ...vars };
+  const env: Env = { DB: db, SHOTS: (await mf.getR2Bucket('SHOTS')) as unknown as R2Bucket, DEV_LOGIN_LINKS: 'true', ...vars };
   return { env, dispose: () => mf.dispose() };
 }
 

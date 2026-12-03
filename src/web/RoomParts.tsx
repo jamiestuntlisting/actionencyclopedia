@@ -4,6 +4,7 @@ import { type Tag, api } from './api';
 import { linkProps } from './router';
 
 export interface Moment { id: string; time_seconds: number; label: string | null; state: string; mine: number }
+export interface Shot { id: string; time_seconds: number; note: string | null }
 export interface Comment { id: string; body: string; time_seconds: number | null; kind: string; hidden: number; mine: number; author: string }
 export interface GateInfo { scale: 'realism' | 'clarity' | 'overall'; check: { id: string; name: string } | null }
 export interface RoomData {
@@ -18,8 +19,9 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const send = (path: string, method: string, body?: unknown) => api(path, body ?? {}, method);
 const WHO: Record<string, string> = { private: 'Only you', queued: 'Waiting for approval' };
 
-export function Sidebar({ sceneId, room, time, labelling, setLabelling, onSeek, reload }: {
+export function Sidebar({ sceneId, room, time, shots, reloadShots, onDownload, labelling, setLabelling, onSeek, reload }: {
   sceneId: string; room: RoomData | null; time: number; labelling: string | null;
+  shots: Shot[]; reloadShots(): Promise<unknown>; onDownload(s: Shot): Promise<unknown>;
   setLabelling(id: string | null): void; onSeek(s: number): void; reload(): Promise<unknown>;
 }) {
   const [draft, setDraft] = useState('');
@@ -29,10 +31,11 @@ export function Sidebar({ sceneId, room, time, labelling, setLabelling, onSeek, 
   const act = (p: Promise<unknown>) => p.then(reload).catch((e) => setError((e as Error).message));
 
   if (!room) return <aside className="room-side"><h2>Key moments and comments</h2></aside>;
-  type Row = { at: number | null; moment?: Moment; comment?: Comment };
+  type Row = { at: number | null; moment?: Moment; comment?: Comment; shot?: Shot };
   const rows: Row[] = [
     ...room.moments.map((m) => ({ at: m.time_seconds, moment: m })),
     ...room.comments.map((c) => ({ at: c.time_seconds, comment: c })),
+    ...shots.map((s) => ({ at: s.time_seconds, shot: s })),
   ].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
   // The row for "now" is the latest one at or before the current time.
   const current = [...rows].reverse().find((r) => r.at != null && r.at <= time);
@@ -45,7 +48,7 @@ export function Sidebar({ sceneId, room, time, labelling, setLabelling, onSeek, 
 
   return (
     <aside className="room-side">
-      <h2>Key moments and comments</h2>
+      <h2>Key moments, comments and screenshots</h2>
       {rows.length === 0 && <p className="dim">None yet. Press <kbd>M</kbd> to star a moment as it plays.</p>}
       <ol className="rows">
         {rows.map((r) => r.moment ? (
@@ -65,6 +68,21 @@ export function Sidebar({ sceneId, room, time, labelling, setLabelling, onSeek, 
                     <button type="button" className="link" onClick={() => void act(send(`/api/moments/${r.moment!.id}`, 'DELETE'))}>Remove</button>
                   </>
                 )}
+              </span>
+            </div>
+          </li>
+        ) : r.shot ? (
+          <li key={r.shot.id} className={`rowitem ${r === current ? 'now' : ''}`}>
+            <button type="button" className="time" onClick={() => onSeek(r.shot!.time_seconds)}>{clock(r.shot.time_seconds)}</button>
+            <div className="rowbody">
+              <button type="button" className="shot" onClick={() => onSeek(r.shot!.time_seconds)} aria-label={`Jump to your screenshot at ${clock(r.shot.time_seconds)}`}>
+                <img alt="" loading="lazy" src={`/api/screenshots/${r.shot.id}/image`} />
+              </button>
+              {r.shot.note && <span>{r.shot.note}</span>}
+              <span className="meta">
+                <span>Your screenshot</span>
+                <button type="button" className="link" onClick={() => void onDownload(r.shot!).catch((e) => setError((e as Error).message))}>Download</button>
+                <button type="button" className="link" onClick={() => void send(`/api/screenshots/${r.shot!.id}`, 'DELETE').then(reloadShots).catch((e) => setError((e as Error).message))}>Delete</button>
               </span>
             </div>
           </li>

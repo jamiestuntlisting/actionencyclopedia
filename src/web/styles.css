@@ -161,3 +161,9 @@ button:disabled { opacity: .45; cursor: default; }
 .small-thumb { display: block; }
 a.primary-link { background: var(--amber); border-color: var(--amber); color: var(--bg); font-weight: 600; }
 @media (max-width: 640px) { .entry { grid-template-columns: 20px minmax(0, 1fr); } .entry .small-thumb { display: none; } .entry > .row { grid-column: 2; } }
+
+/* Screenshots */
+button.shot { padding: 0; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: #000; display: block; width: 100%; }
+button.shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.shots .card input { padding: 4px 8px; font-size: 13px; width: 100%; }
+.shots .thumb { display: block; }

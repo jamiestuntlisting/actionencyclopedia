@@ -2,6 +2,7 @@ export type Role = 'user' | 'super_user' | 'team' | 'admin';
 
 export interface Env {
   DB: D1Database;
+  SHOTS: R2Bucket;
   ADMIN_EMAILS?: string;
   DEV_LOGIN_LINKS?: string;
   PREVIEW_KEY?: string;

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { type Player, createPlayer } from './player';
 import { linkProps, navigate } from './router';
+import { captureElement, stopSharing } from './capture';
 import { ListPanel } from './Lists';
-import { type RoomData, Gate, Sidebar, StylePanel } from './RoomParts';
+import { download } from './Shots';
+import { type RoomData, type Shot, Gate, Sidebar, StylePanel } from './RoomParts';
 
 interface Scene {
   id: string; name: string; title_name: string; title_year: number | null; directors: string[];
@@ -39,6 +41,11 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
   const [gate, setGate] = useState(false);
   const [styles, setStyles] = useState(false);
   const [listing, setListing] = useState(false);
+  const [shots, setShots] = useState<Shot[]>([]);
+  const loadShots = useCallback(() => api<{ screenshots: Shot[] }>(`/api/scenes/${sceneId}/screenshots`).then((r) => setShots(r.screenshots)).catch(() => setShots([])), [sceneId]);
+  useEffect(() => { setShots([]); void loadShots(); }, [loadShots]);
+  // Tab sharing lasts for the visit to the screening room, so one permission covers every scene watched in a row.
+  useEffect(() => () => stopSharing(), []);
   const [labelling, setLabelling] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const reload = useCallback(() => api<RoomData>(`/api/scenes/${sceneId}/room`).then(setRoom).catch(() => {}), [sceneId]);
@@ -48,6 +55,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
   const root = useRef<HTMLDivElement>(null);
   const mount = useRef<HTMLDivElement>(null);
   const player = useRef<Player | null>(null);
+  const startAt = useRef<number | null>(Number(new URLSearchParams(location.search).get('at')) || null);
   const live = useRef({ time: 0, duration: 0, playing: false });
   live.current = { time, duration, playing };
 
@@ -84,13 +92,16 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
         setScene(s);
         const upload = s.uploads.find((u) => u.playable) ?? s.uploads[0];
         if (!upload || !mount.current) return setError('This scene has no video that can be played.');
+        // Opened from a screenshot: start at that moment.
+        let p0: Player | null = null;
         const p = await createPlayer(mount.current, upload.platform, upload.video_id, {
-          onReady: (d) => { if (d) setDuration(d); },
+          onReady: (d) => { if (d) setDuration(d); if (startAt.current != null) { p0?.seek(startAt.current); startAt.current = null; } },
           onPlaying: setPlaying,
           onTime: setTime,
           onEnded: next,
           onError: setError,
         });
+        p0 = p;
         if (gone) p.destroy(); else player.current = p;
       })
       .catch((err) => { if (!gone) setError((err as Error).message); });
@@ -142,6 +153,20 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
       setNotice(r.added ? `Added to “${r.list.name}”. Press A again to undo.` : `Removed from “${r.list.name}”.`);
     } catch (err) { setNotice((err as Error).message); }
   };
+  const snap = async () => {
+    if (!room || !mount.current) return;
+    if (room.can.sign_in) return setNotice('Sign in to take screenshots.');
+    const at = live.current.time;
+    try {
+      const blob = await captureElement(mount.current);
+      const res = await fetch(`/api/scenes/${sceneId}/screenshots?t=${at}`, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? 'The screenshot could not be saved.');
+      setNotice(`Screenshot saved at ${clock(at)}.`);
+      void loadShots();
+    } catch (err) { setNotice((err as Error).message); }
+    root.current?.focus();
+  };
   const panelOpen = help || gate || styles || listing;
 
   const toggle = () => (live.current.playing ? player.current?.pause() : player.current?.play());
@@ -170,6 +195,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
       else if (k === 'j') jump(-1);
       else if (k === 'l') jump(1);
       else if (k === 'm') void star();
+      else if (k === 's') void snap();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -222,12 +248,14 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
           {notice && <span className="dim" role="status">{notice}</span>}
           <button type="button" onClick={() => void star()}>Star <kbd>M</kbd></button>
           <button type="button" onClick={() => (room?.can.sign_in ? setNotice('Sign in to add style tags.') : setStyles(true))}>Tags <kbd>T</kbd></button>
+          <button type="button" onClick={() => void snap()}>Shot <kbd>S</kbd></button>
           <button type="button" onClick={() => void quickAdd()}>List <kbd>A</kbd></button>
           <button type="button" onClick={next} disabled={!place?.id}>Next <kbd>N</kbd></button>
           <button type="button" onClick={() => setHelp(true)}>Keys <kbd>?</kbd></button>
         </footer>
       </div>
-      <Sidebar sceneId={sceneId} room={room} time={time} labelling={labelling} setLabelling={setLabelling} onSeek={seek} reload={reload} />
+      <Sidebar sceneId={sceneId} room={room} time={time} shots={shots} reloadShots={loadShots}
+        onDownload={(s) => scene ? download(s, { title: scene.title_name, year: scene.title_year, scene: scene.name }) : Promise.resolve()} labelling={labelling} setLabelling={setLabelling} onSeek={seek} reload={reload} />
       {gate && room?.gate && (
         <Gate sceneId={sceneId} gate={room.gate} canSkip={room.can.skip_gate} onDone={() => { setGate(false); go(); }} onCancel={() => setGate(false)} />
       )}
@@ -243,13 +271,14 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
               <dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>Previous or next key moment</dd>
               <dt><kbd>M</kbd></dt><dd>Star a key moment at this time, then label it if you like</dd>
               <dt><kbd>T</kbd></dt><dd>Style tags</dd>
+              <dt><kbd>S</kbd></dt><dd>Take a screenshot (Chrome or Edge on a computer; the browser asks once to share this tab)</dd>
               <dt><kbd>A</kbd></dt><dd>Add to your most recent list; press again to undo</dd>
               <dt><kbd>Shift</kbd> <kbd>A</kbd></dt><dd>Choose another list or create one</dd>
               <dt><kbd>N</kbd></dt><dd>Next scene</dd>
               <dt><kbd>Esc</kbd></dt><dd>Back to browse, or to the list you are playing</dd>
               <dt><kbd>?</kbd></dt><dd>Show or hide this list</dd>
             </dl>
-            <p className="dim">Coming in a later step: screenshots (S).</p>
+            <p className="dim">A screenshot is as sharp as the player on your screen, so make the window large before pressing S. Wait for the player's own controls to fade first.</p>
             <button type="button" onClick={() => setHelp(false)}>Close</button>
           </div>
         </div>

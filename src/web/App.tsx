@@ -1,10 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { Browse } from './Browse';
 import { ScreeningRoom } from './ScreeningRoom';
 import { Team } from './Team';
 import { linkProps, navigate, usePath } from './router';
 import { type Me, ROLE_NAMES, type Role, TIER_NAMES, type Tag, type UserRow, api } from './api';
-
-interface SceneCard { id: string; name: string; title_name: string; title_year: number | null; primary_action: string | null; violence_estimate: number | null; platform: string | null; video_id: string | null }
 
 export function App() {
   const path = usePath();
@@ -19,7 +18,7 @@ export function App() {
   const signOut = async () => { await api('/api/auth/logout', {}); setMe(null); navigate('/'); };
   const isTeam = me?.role === 'team' || me?.role === 'admin';
   return (
-    <main className="page">
+    <main className={`page ${path === '/' ? 'wide-page' : ''}`}>
       <header className="bar">
         <h1><a className="brand" {...linkProps('/')}>Action Encyclopedia</a></h1>
         <nav className="who">
@@ -39,33 +38,6 @@ export function App() {
         : path === '/people' && me?.role === 'admin' ? <Users myId={me.id} />
         : <Browse />}
     </main>
-  );
-}
-
-function Browse() {
-  const [scenes, setScenes] = useState<SceneCard[] | null>(null);
-  useEffect(() => { api<{ scenes: SceneCard[] }>('/api/scenes').then((r) => setScenes(r.scenes)).catch(() => setScenes([])); }, []);
-  if (!scenes) return <p className="dim">Loading…</p>;
-  if (scenes.length === 0) return <p className="dim">No scenes yet. Team members add the first ones from the Team page.</p>;
-  return (
-    <section>
-      <h2>Scenes</h2>
-      <div className="cards">
-        {scenes.map((s) => (
-          <a key={s.id} className="card" {...linkProps(`/scene/${s.id}`)}>
-            <div className="thumb">
-              {s.platform === 'youtube' && s.video_id && <img alt="" loading="lazy" src={`https://i.ytimg.com/vi/${s.video_id}/hqdefault.jpg`} />}
-            </div>
-            <strong>{s.name}</strong>
-            <span className="dim">{s.title_name}{s.title_year ? ` (${s.title_year})` : ''}</span>
-            <span className="chips">
-              {s.primary_action && <span className="chip">{s.primary_action}</span>}
-              {s.violence_estimate && <span className="chip">Violence {s.violence_estimate}</span>}
-            </span>
-          </a>
-        ))}
-      </div>
-    </section>
   );
 }
 

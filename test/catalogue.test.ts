@@ -128,28 +128,10 @@ describe('titles and scenes', () => {
     expect((await team.call(`/api/scenes/${s.id}`)).status).toBe(200);
   });
 
-  it('lists published scenes for everyone and steps through them in order', async () => {
-    const add = async (name: string, v: string) => ((await (await team.post('/api/scenes', scene({ name, video_url: `https://youtu.be/${v}` }))).json()) as { scene: { id: string } }).scene.id;
-    const a = await add('First', 'aaaaaaaaaaa');
-    await ctx.env.DB.prepare('UPDATE scenes SET created_at = created_at - 10 WHERE id = ?').bind(a).run();
-    const b = await add('Second', 'bbbbbbbbbbb');
-    const hidden = await add('Hidden', 'ccccccccccc');
-    await put(team, `/api/scenes/${hidden}`, scene({ name: 'Hidden', status: 'hidden' }));
-
-    const visitor = client(ctx.env);
-    const { scenes } = (await (await visitor.call('/api/scenes')).json()) as { scenes: any[] };
-    expect(scenes.map((s) => s.name)).toEqual(['Second', 'First']);
-    expect(scenes[0]).toMatchObject({ title_name: 'El Mariachi', primary_action: 'Gunfight', platform: 'youtube', video_id: 'bbbbbbbbbbb' });
-    const next = async (id: string) => ((await (await visitor.call(`/api/scenes/${id}/next`)).json()) as { id: string | null }).id;
-    expect(await next(b)).toBe(a);
-    expect(await next(a)).toBe(b);
-    const { scene: full } = (await (await visitor.call(`/api/scenes/${a}`)).json()) as { scene: any };
-    expect(full).toMatchObject({ directors: ['Robert Rodriguez'], budget_amount: 7000, budget_currency: 'USD' });
-  });
-
-  it('has no next scene when there is only one', async () => {
+  it('shows anyone a published scene with its directors and budget', async () => {
     const { scene: s } = (await (await team.post('/api/scenes', scene())).json()) as { scene: { id: string } };
-    expect(await (await team.call(`/api/scenes/${s.id}/next`)).json()).toEqual({ id: null });
+    const { scene: full } = (await (await client(ctx.env).call(`/api/scenes/${s.id}`)).json()) as { scene: any };
+    expect(full).toMatchObject({ directors: ['Robert Rodriguez'], budget_amount: 7000, budget_currency: 'USD' });
   });
 
   it('lets a super user edit scene details but not publish or hide', async () => {

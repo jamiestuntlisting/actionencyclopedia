@@ -40,10 +40,21 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
   const live = useRef({ time: 0, duration: 0, playing: false });
   live.current = { time, duration, playing };
 
-  const next = useCallback(async () => {
-    const { id } = await api<{ id: string | null }>(`/api/scenes/${sceneId}/next`);
-    if (id) navigate(`/scene/${id}`);
-  }, [sceneId]);
+  // The filters this scene was opened from travel in the address, so "next" stays inside the same set.
+  const filters = location.search;
+  const [place, setPlace] = useState<{ id: string | null; position: number | null; total: number; label: string } | null>(null);
+  useEffect(() => {
+    let gone = false;
+    setPlace(null);
+    const p = new URLSearchParams(filters);
+    p.set('from', sceneId);
+    api<NonNullable<typeof place>>(`/api/browse/next?${p}`).then((r) => { if (!gone) setPlace(r); }).catch(() => {});
+    return () => { gone = true; };
+  }, [sceneId, filters]);
+  const nextId = useRef<string | null>(null);
+  nextId.current = place?.id ?? null;
+  const next = useCallback(() => { if (nextId.current) navigate(`/scene/${nextId.current}${filters}`); }, [filters]);
+  const back = `/${filters}`;
 
   // Load the scene, then its player.
   useEffect(() => {
@@ -59,7 +70,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
           onReady: (d) => { if (d) setDuration(d); },
           onPlaying: setPlaying,
           onTime: setTime,
-          onEnded: () => { void next(); },
+          onEnded: next,
           onError: setError,
         });
         if (gone) p.destroy(); else player.current = p;
@@ -104,16 +115,16 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
       if (k === '?' ) return setHelp((h) => !h);
-      if (k === 'escape') return help ? setHelp(false) : navigate('/');
+      if (k === 'escape') return help ? setHelp(false) : navigate(back);
       if (help) return;
       if (k === ' ') { e.preventDefault(); toggle(); }
       else if (k === 'arrowleft') { e.preventDefault(); seek(live.current.time - 5); }
       else if (k === 'arrowright') { e.preventDefault(); seek(live.current.time + 5); }
-      else if (k === 'n') void next();
+      else if (k === 'n') next();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [help, next]);
+  }, [help, next, back]);
 
   const onTrack = (e: React.MouseEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -132,10 +143,13 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
                 {scene.directors.length > 0 && ` · directed by ${scene.directors.join(', ')}`} · {budgetText(scene)}
               </p>
             )}
+            {place && place.total > 0 && (
+              <p className="dim">{place.label} · {place.position ? `${place.position} of ${place.total}` : `${place.total} in this set`}</p>
+            )}
           </div>
           <div className="chips">
             {scene?.tags.map((t) => <span key={t.id} className={`chip ${t.kind === 'action_type' ? 'on' : ''}`}>{t.name}</span>)}
-            <a className="chip" {...linkProps('/')}>Back to browse</a>
+            <a className="chip" {...linkProps(back)}>Back to browse</a>
           </div>
         </header>
         <div className="room-picture">

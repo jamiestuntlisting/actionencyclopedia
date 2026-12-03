@@ -27,3 +27,21 @@ export function linkProps(path: string) {
     },
   };
 }
+
+/** The part of the address after "?", kept up to date as filters change. */
+export function useSearch(): string {
+  const [search, setSearch] = useState(location.search);
+  useEffect(() => {
+    const on = () => setSearch(location.search);
+    window.addEventListener('popstate', on);
+    return () => window.removeEventListener('popstate', on);
+  }, []);
+  return search;
+}
+
+/** Changes the filters in the address without adding a step to the Back button. */
+export function replaceSearch(params: URLSearchParams) {
+  const s = params.toString();
+  history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''));
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}

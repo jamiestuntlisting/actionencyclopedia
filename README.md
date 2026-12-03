@@ -10,7 +10,9 @@ Steps 1 and 2 of the build order in SPEC.md section 15:
 - Sign-in by emailed link and by Google, with sessions.
 - The four roles, with an admin screen to grant them.
 - Team screens to add a film or show (looked up on Wikidata or entered by hand), add a scene from a YouTube or Vimeo link, and edit a scene.
-- The screening room (`/scene/<id>`): the YouTube or Vimeo player with nothing drawn over it, controls that fade after three still seconds, keyboard keys (Space, arrows, N, ?, Esc), automatic move to the next scene, and a sidebar that later steps fill. A plain list of published scenes on the home page leads into it. Real YouTube and Vimeo playback has only been checked by hand on the live site, because the build environment cannot reach those sites.
+- The screening room (`/scene/<id>`): the YouTube or Vimeo player with nothing drawn over it, controls that fade after three still seconds, keyboard keys (Space, arrows, N, ?, Esc), automatic move to the next scene, and a sidebar that later steps fill. Real YouTube and Vimeo playback has only been checked by hand on the live site, because the build environment cannot reach those sites.
+- The browse page (`/`): search, filters with counts beside each choice, removable filter chips, sorting, and the budget slider with its inflation and unknown-budget boxes. Scenes opened from a filtered page play through that same filtered set. Not yet here: featured lists (they come with lists) and locks on filters for free users (they come with tiers).
+- Inflation and exchange-rate tables (`migrations/0003_seed_money_tables.sql`). **These figures were typed in from memory and must be checked against published tables before launch.**
 
 Not built yet: the screening room, browsing, ratings, the review queue, the daily collector, lists, screenshots, tiers and credits.
 

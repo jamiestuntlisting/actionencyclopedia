@@ -62,7 +62,7 @@ export function makeConverter(cpi: Map<number, number>, rates: Map<string, Map<n
 
 async function loadItems(env: Env): Promise<{ items: Item[]; tagNames: Map<string, string> }> {
   const db = env.DB;
-  const [scenes, sceneTags, genres, countries, directors, ratings, tags, cpiRows, rateRows] = await db.batch([
+  const [scenes, sceneTags, genres, countries, directors, ratings, votes, tags, cpiRows, rateRows] = await db.batch([
     db.prepare(
       `SELECT s.id, s.name, s.created_at, s.violence_estimate, s.episode_director, s.title_id, s.primary_action_tag_id,
               t.name AS title_name, t.year, t.original_language, t.stunt_coordinator, t.fight_choreographer, t.second_unit_director,
@@ -76,6 +76,7 @@ async function loadItems(env: Env): Promise<{ items: Item[]; tagNames: Map<strin
     db.prepare('SELECT title_id AS k, country AS v FROM title_countries'),
     db.prepare('SELECT title_id AS k, director AS v FROM title_directors'),
     db.prepare("SELECT scene_id AS k, AVG(score) AS v FROM ratings WHERE scale = 'overall' GROUP BY scene_id"),
+    db.prepare("SELECT scene_id AS k, AVG(score) AS v FROM ratings WHERE scale = 'violence' GROUP BY scene_id"),
     db.prepare('SELECT id, kind, name FROM tags'),
     db.prepare('SELECT year, us_cpi FROM inflation'),
     db.prepare('SELECT year, currency, usd_rate FROM exchange_rates'),
@@ -87,6 +88,8 @@ async function loadItems(env: Env): Promise<{ items: Item[]; tagNames: Map<strin
   };
   const byScene = group(sceneTags.results), g = group(genres.results), co = group(countries.results), d = group(directors.results);
   const rating = new Map((ratings.results as { k: string; v: number }[]).map((r) => [r.k, r.v]));
+  // Once anyone has voted on violence, their average replaces the starting estimate.
+  const voted = new Map((votes.results as { k: string; v: number }[]).map((r) => [r.k, Math.round(r.v)]));
   const tagRows = tags.results as { id: string; kind: string; name: string }[];
   const tagNames = new Map(tagRows.map((t) => [t.id, t.name]));
   const tagKind = new Map(tagRows.map((t) => [t.id, t.kind]));
@@ -99,6 +102,7 @@ async function loadItems(env: Env): Promise<{ items: Item[]; tagNames: Map<strin
   const one = (v: unknown) => (typeof v === 'string' && v ? [v] : []);
 
   const items = (scenes.results as Record<string, any>[]).map((s): Item => {
+    s.violence_estimate = voted.get(s.id) ?? s.violence_estimate;
     const mine = byScene.get(s.id) ?? [];
     const dirs = [...new Set([...(d.get(s.title_id) ?? []), ...one(s.episode_director)])];
     const has = {

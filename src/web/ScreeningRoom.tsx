@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { type Player, createPlayer } from './player';
 import { linkProps, navigate } from './router';
+import { type RoomData, Gate, Sidebar, StylePanel } from './RoomParts';
 
 interface Scene {
   id: string; name: string; title_name: string; title_year: number | null; directors: string[];
@@ -33,6 +34,14 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
   const [duration, setDuration] = useState(0);
   const [idle, setIdle] = useState(false);
   const [help, setHelp] = useState(false);
+  const [room, setRoom] = useState<RoomData | null>(null);
+  const [gate, setGate] = useState(false);
+  const [styles, setStyles] = useState(false);
+  const [labelling, setLabelling] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const reload = useCallback(() => api<RoomData>(`/api/scenes/${sceneId}/room`).then(setRoom).catch(() => {}), [sceneId]);
+  useEffect(() => { setRoom(null); setGate(false); setStyles(false); setLabelling(null); setNotice(''); void reload(); }, [reload]);
+  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(''), 4000); return () => clearTimeout(t); }, [notice]);
 
   const root = useRef<HTMLDivElement>(null);
   const mount = useRef<HTMLDivElement>(null);
@@ -53,7 +62,13 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
   }, [sceneId, filters]);
   const nextId = useRef<string | null>(null);
   nextId.current = place?.id ?? null;
-  const next = useCallback(() => { if (nextId.current) navigate(`/scene/${nextId.current}${filters}`); }, [filters]);
+  const go = useCallback(() => { if (nextId.current) navigate(`/scene/${nextId.current}${filters}`); }, [filters]);
+  // Moving on asks for the three-tap rating first, unless this viewer has already rated the scene.
+  const roomRef = useRef<RoomData | null>(null);
+  roomRef.current = room;
+  const next = useCallback(() => {
+    if (roomRef.current?.gate) { player.current?.pause(); setGate(true); } else go();
+  }, [go]);
   const back = `/${filters}`;
 
   // Load the scene, then its player.
@@ -101,6 +116,23 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
     return () => window.removeEventListener('blur', onBlur);
   }, [sceneId]);
 
+  const moments = room?.moments ?? [];
+  const jump = (dir: 1 | -1) => {
+    const t = live.current.time;
+    const to = dir === 1 ? moments.find((m) => m.time_seconds > t + 0.5) : [...moments].reverse().find((m) => m.time_seconds < t - 1.5);
+    if (to) seek(to.time_seconds);
+  };
+  const star = async () => {
+    if (!room) return;
+    if (room.can.sign_in) return setNotice('Sign in to star key moments.');
+    try {
+      const { moment } = await api<{ moment: { id: string } }>(`/api/scenes/${sceneId}/moments`, { time_seconds: live.current.time });
+      await reload();
+      setLabelling(moment.id);
+    } catch (err) { setNotice((err as Error).message); }
+  };
+  const panelOpen = help || gate || styles;
+
   const toggle = () => (live.current.playing ? player.current?.pause() : player.current?.play());
   const seek = (s: number) => {
     const to = Math.max(0, Math.min(live.current.duration || s, s));
@@ -114,17 +146,22 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
+      if (gate) return; // the rating gate has its own keys
       if (k === '?' ) return setHelp((h) => !h);
-      if (k === 'escape') return help ? setHelp(false) : navigate(back);
-      if (help) return;
+      if (k === 'escape') return help ? setHelp(false) : styles ? setStyles(false) : navigate(back);
+      if (k === 't') return room?.can.sign_in ? setNotice('Sign in to add style tags.') : setStyles((s) => !s);
+      if (help || styles) return;
       if (k === ' ') { e.preventDefault(); toggle(); }
       else if (k === 'arrowleft') { e.preventDefault(); seek(live.current.time - 5); }
       else if (k === 'arrowright') { e.preventDefault(); seek(live.current.time + 5); }
       else if (k === 'n') next();
+      else if (k === 'j') jump(-1);
+      else if (k === 'l') jump(1);
+      else if (k === 'm') void star();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [help, next, back]);
+  }, [help, gate, styles, next, back, room]);
 
   const onTrack = (e: React.MouseEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -132,7 +169,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
   };
 
   return (
-    <div className={`room ${idle ? 'idle' : ''}`} ref={root} tabIndex={-1}>
+    <div className={`room ${idle && !panelOpen && !labelling ? 'idle' : ''}`} ref={root} tabIndex={-1}>
       <div className="room-main">
         <header className="room-top fade">
           <div>
@@ -148,7 +185,13 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
             )}
           </div>
           <div className="chips">
-            {scene?.tags.map((t) => <span key={t.id} className={`chip ${t.kind === 'action_type' ? 'on' : ''}`}>{t.name}</span>)}
+            {scene?.tags.filter((t) => t.kind === 'action_type').map((t) => <span key={t.id} className="chip on">{t.name}</span>)}
+            {room?.style_tags.map((t) => (
+              <span key={t.id} className="chip" title={t.state === 'private' ? 'Only you can see this tag' : t.state === 'queued' ? 'Waiting for approval' : undefined}>
+                {t.name}{t.state === 'private' ? ' · only you' : t.state === 'queued' ? ' · waiting' : ''}
+              </span>
+            ))}
+            {room?.violence != null && <span className="chip">Violence {room.violence}</span>}
             <a className="chip" {...linkProps(back)}>Back to browse</a>
           </div>
         </header>
@@ -161,26 +204,36 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
           <span className="mono">{clock(time)} / {clock(duration)}</span>
           <div className="track" onClick={onTrack} role="slider" aria-label="Position in scene" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)} tabIndex={-1}>
             <div className="track-fill" style={{ width: duration ? `${(time / duration) * 100}%` : 0 }} />
+            {duration > 0 && moments.map((m) => <i key={m.id} className="tick" style={{ left: `${Math.min(100, (m.time_seconds / duration) * 100)}%` }} />)}
+            {duration > 0 && room?.comments.filter((m) => m.time_seconds != null).map((m) => <i key={m.id} className="tick note" style={{ left: `${Math.min(100, (m.time_seconds! / duration) * 100)}%` }} />)}
           </div>
+          {notice && <span className="dim" role="status">{notice}</span>}
+          <button type="button" onClick={() => void star()}>Star <kbd>M</kbd></button>
+          <button type="button" onClick={() => (room?.can.sign_in ? setNotice('Sign in to add style tags.') : setStyles(true))}>Tags <kbd>T</kbd></button>
+          <button type="button" onClick={next} disabled={!place?.id}>Next <kbd>N</kbd></button>
           <button type="button" onClick={() => setHelp(true)}>Keys <kbd>?</kbd></button>
         </footer>
       </div>
-      <aside className="room-side">
-        <h2>Key moments and comments</h2>
-        <p className="dim">None yet. Key moments and comments arrive in a later step of the build.</p>
-      </aside>
+      <Sidebar sceneId={sceneId} room={room} time={time} labelling={labelling} setLabelling={setLabelling} onSeek={seek} reload={reload} />
+      {gate && room?.gate && (
+        <Gate sceneId={sceneId} gate={room.gate} canSkip={room.can.skip_gate} onDone={() => { setGate(false); go(); }} onCancel={() => setGate(false)} />
+      )}
+      {styles && room && <StylePanel sceneId={sceneId} room={room} reload={reload} onClose={() => setStyles(false)} />}
       {help && (
-        <div className="overlay" onClick={() => setHelp(false)}>
+        <div className="overlay in-side" onClick={() => setHelp(false)}>
           <div className="panel" onClick={(e) => e.stopPropagation()}>
             <h1>Keyboard</h1>
             <dl className="keys">
               <dt><kbd>Space</kbd></dt><dd>Play or pause</dd>
               <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Back or forward 5 seconds</dd>
+              <dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>Previous or next key moment</dd>
+              <dt><kbd>M</kbd></dt><dd>Star a key moment at this time, then label it if you like</dd>
+              <dt><kbd>T</kbd></dt><dd>Style tags</dd>
               <dt><kbd>N</kbd></dt><dd>Next scene</dd>
               <dt><kbd>Esc</kbd></dt><dd>Back to browse</dd>
               <dt><kbd>?</kbd></dt><dd>Show or hide this list</dd>
             </dl>
-            <p className="dim">Coming in later steps: key moments (J, L, M), screenshots (S), style tags (T) and lists (A).</p>
+            <p className="dim">Coming in later steps: screenshots (S) and lists (A).</p>
             <button type="button" onClick={() => setHelp(false)}>Close</button>
           </div>
         </div>

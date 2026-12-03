@@ -90,7 +90,11 @@ collector.get('/search', async (c) => {
 });
 
 /** New uploads on one YouTube channel. Does not count against the day's searches. */
-collector.get('/channel', async (c) => c.json({ results: await withKnown(c.env, await youtubeChannel(c.env, c.req.query('channel_id') ?? '')) }));
+// Older uploads come a page at a time: pass the previous answer's next_page_token as ?page_token=.
+collector.get('/channel', async (c) => {
+  const page = await youtubeChannel(c.env, c.req.query('channel_id') ?? '', c.req.query('page_token'));
+  return c.json({ results: await withKnown(c.env, page.results), next_page_token: page.next_page_token });
+});
 
 // --- 2. Look up a film ---
 

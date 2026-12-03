@@ -41,11 +41,14 @@ export async function youtubeSearch(env: Env, q: string): Promise<Found[]> {
   return youtubeDetails(env, (data.items ?? []).map((i: any) => i.id?.videoId).filter(Boolean));
 }
 
-/** A channel's newest uploads. Costs far less of the allowance than a search. */
-export async function youtubeChannel(env: Env, channelId: string): Promise<Found[]> {
+/** A channel's uploads, newest first, 50 to a page. Costs far less of the allowance than a search. */
+export async function youtubeChannel(env: Env, channelId: string, pageToken?: string): Promise<{ results: Found[]; next_page_token: string | null }> {
   if (!/^UC[\w-]{10,}$/.test(channelId)) throw new SiteError('That does not look like a YouTube channel ID (they start with UC).');
-  const data = await yt(env, 'playlistItems', { part: 'contentDetails', playlistId: `UU${channelId.slice(2)}`, maxResults: '25' });
-  return youtubeDetails(env, (data.items ?? []).map((i: any) => i.contentDetails?.videoId).filter(Boolean));
+  const params: Record<string, string> = { part: 'contentDetails', playlistId: `UU${channelId.slice(2)}`, maxResults: '50' };
+  if (pageToken && /^[\w-]{1,200}$/.test(pageToken)) params.pageToken = pageToken;
+  const data = await yt(env, 'playlistItems', params);
+  const results = await youtubeDetails(env, (data.items ?? []).map((i: any) => i.contentDetails?.videoId).filter(Boolean));
+  return { results, next_page_token: typeof data.nextPageToken === 'string' ? data.nextPageToken : null };
 }
 
 async function vm(env: Env, path: string): Promise<{ status: number; data: any }> {

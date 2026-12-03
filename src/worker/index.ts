@@ -3,6 +3,7 @@ import { auth, loadUser, requireRole } from './auth';
 import { browse } from './browse';
 import { room } from './room';
 import { review } from './review';
+import { lists } from './lists';
 import { collector } from './collector';
 import { catalogue } from './catalogue';
 import { type AppEnv, ROLES, type Role } from './env';
@@ -62,6 +63,7 @@ app.post('/api/admin/users/:id/role', requireRole('admin'), async (c) => {
 app.route('/api', browse);
 app.route('/api', room);
 app.route('/api', review);
+app.route('/api', lists);
 app.route('/api/collector', collector);
 app.route('/api', catalogue);
 

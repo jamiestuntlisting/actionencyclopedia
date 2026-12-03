@@ -151,3 +151,13 @@ button:disabled { opacity: .45; cursor: default; }
 .overlay.in-side .five { flex-wrap: wrap; }
 @media (max-width: 720px) { .overlay.in-side { left: 0; width: auto; top: 42%; border-top: 1px solid var(--line); } }
 .stack { display: grid; gap: 12px; }
+
+/* Lists */
+.entries { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.entry { display: grid; grid-template-columns: 24px 120px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.entry[draggable="true"] { cursor: grab; }
+.entry.dragging { opacity: .4; }
+.entry .rowbody input { padding: 4px 8px; font-size: 13px; }
+.small-thumb { display: block; }
+a.primary-link { background: var(--amber); border-color: var(--amber); color: var(--bg); font-weight: 600; }
+@media (max-width: 640px) { .entry { grid-template-columns: 20px minmax(0, 1fr); } .entry .small-thumb { display: none; } .entry > .row { grid-column: 2; } }

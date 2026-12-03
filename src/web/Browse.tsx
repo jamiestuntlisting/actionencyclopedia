@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { FeaturedLists } from './Lists';
 import { linkProps, replaceSearch, useSearch } from './router';
 
 interface Card { id: string; name: string; title_name: string; title_year: number | null; primary_action: string | null; violence_estimate: number | null; platform: string | null; video_id: string | null; budget_usd: number | null }
@@ -201,6 +202,7 @@ export function Browse() {
           </div>
         )}
         {error && <p className="error" role="alert">{error}</p>}
+        {chips.length === 0 && !typed && <FeaturedLists />}
         {!data ? <p className="dim">Loading…</p> : (
           <>
             <p className="dim" aria-live="polite">{data.total === 1 ? '1 scene' : `${data.total.toLocaleString('en-US')} scenes`}</p>

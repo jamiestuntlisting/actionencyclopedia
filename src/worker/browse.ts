@@ -3,6 +3,7 @@
 // simple and exact, and is fine up to some thousands of scenes.
 import { Hono } from 'hono';
 import type { AppEnv, Env } from './env';
+import { listPlayOrder } from './lists';
 
 interface Item {
   id: string; name: string; created_at: number; violence: number | null;
@@ -241,9 +242,18 @@ browse.get('/browse', async (c) => {
 browse.get('/browse/next', async (c) => {
   const params = new URL(c.req.url).searchParams;
   const q = parseQuery(params);
-  const { items, tagNames } = await loadItems(c.env);
-  const ids = run(items, q).matched.map((i) => i.id);
+  let ids: string[], label: string;
+  if (params.get('list')) {
+    // Playing a list: its own order, not the browse page's.
+    const list = await listPlayOrder(c.env, c.get('user'), params.get('list')!);
+    if (!list) return c.json({ error: 'This list is private or does not exist.' }, 404);
+    ({ ids, name: label } = list);
+  } else {
+    const { items, tagNames } = await loadItems(c.env);
+    ids = run(items, q).matched.map((i) => i.id);
+    label = describe(q, tagNames);
+  }
   const at = ids.indexOf(params.get('from') ?? '');
   const next = ids.length > 1 || (at === -1 && ids.length) ? ids[(at + 1) % ids.length] : null;
-  return c.json({ id: next, position: at === -1 ? null : at + 1, total: ids.length, label: describe(q, tagNames) });
+  return c.json({ id: next, position: at === -1 ? null : at + 1, total: ids.length, label });
 });

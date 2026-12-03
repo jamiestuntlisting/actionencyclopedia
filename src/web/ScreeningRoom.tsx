@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { type Player, createPlayer } from './player';
 import { linkProps, navigate } from './router';
+import { ListPanel } from './Lists';
 import { type RoomData, Gate, Sidebar, StylePanel } from './RoomParts';
 
 interface Scene {
@@ -37,10 +38,11 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
   const [room, setRoom] = useState<RoomData | null>(null);
   const [gate, setGate] = useState(false);
   const [styles, setStyles] = useState(false);
+  const [listing, setListing] = useState(false);
   const [labelling, setLabelling] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const reload = useCallback(() => api<RoomData>(`/api/scenes/${sceneId}/room`).then(setRoom).catch(() => {}), [sceneId]);
-  useEffect(() => { setRoom(null); setGate(false); setStyles(false); setLabelling(null); setNotice(''); void reload(); }, [reload]);
+  useEffect(() => { setRoom(null); setGate(false); setStyles(false); setListing(false); setLabelling(null); setNotice(''); void reload(); }, [reload]);
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(''), 4000); return () => clearTimeout(t); }, [notice]);
 
   const root = useRef<HTMLDivElement>(null);
@@ -69,7 +71,8 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
   const next = useCallback(() => {
     if (roomRef.current?.gate) { player.current?.pause(); setGate(true); } else go();
   }, [go]);
-  const back = `/${filters}`;
+  const listId = new URLSearchParams(filters).get('list');
+  const back = listId ? `/list/${listId}` : `/${filters}`;
 
   // Load the scene, then its player.
   useEffect(() => {
@@ -131,7 +134,15 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
       setLabelling(moment.id);
     } catch (err) { setNotice((err as Error).message); }
   };
-  const panelOpen = help || gate || styles;
+  const quickAdd = async () => {
+    if (!room) return;
+    if (room.can.sign_in) return setNotice('Sign in to make lists.');
+    try {
+      const r = await api<{ list: { name: string }; added: boolean }>('/api/lists/quick-add', { scene_id: sceneId });
+      setNotice(r.added ? `Added to “${r.list.name}”. Press A again to undo.` : `Removed from “${r.list.name}”.`);
+    } catch (err) { setNotice((err as Error).message); }
+  };
+  const panelOpen = help || gate || styles || listing;
 
   const toggle = () => (live.current.playing ? player.current?.pause() : player.current?.play());
   const seek = (s: number) => {
@@ -148,9 +159,10 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
       const k = e.key.toLowerCase();
       if (gate) return; // the rating gate has its own keys
       if (k === '?' ) return setHelp((h) => !h);
-      if (k === 'escape') return help ? setHelp(false) : styles ? setStyles(false) : navigate(back);
+      if (k === 'escape') return help ? setHelp(false) : styles ? setStyles(false) : listing ? setListing(false) : navigate(back);
       if (k === 't') return room?.can.sign_in ? setNotice('Sign in to add style tags.') : setStyles((s) => !s);
-      if (help || styles) return;
+      if (help || styles || listing) return;
+      if (k === 'a') return e.shiftKey ? (room?.can.sign_in ? setNotice('Sign in to make lists.') : setListing(true)) : void quickAdd();
       if (k === ' ') { e.preventDefault(); toggle(); }
       else if (k === 'arrowleft') { e.preventDefault(); seek(live.current.time - 5); }
       else if (k === 'arrowright') { e.preventDefault(); seek(live.current.time + 5); }
@@ -161,7 +173,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [help, gate, styles, next, back, room]);
+  }, [help, gate, styles, listing, next, back, room]);
 
   const onTrack = (e: React.MouseEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -192,7 +204,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
               </span>
             ))}
             {room?.violence != null && <span className="chip">Violence {room.violence}</span>}
-            <a className="chip" {...linkProps(back)}>Back to browse</a>
+            <a className="chip" {...linkProps(back)}>{listId ? 'Back to the list' : 'Back to browse'}</a>
           </div>
         </header>
         <div className="room-picture">
@@ -210,6 +222,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
           {notice && <span className="dim" role="status">{notice}</span>}
           <button type="button" onClick={() => void star()}>Star <kbd>M</kbd></button>
           <button type="button" onClick={() => (room?.can.sign_in ? setNotice('Sign in to add style tags.') : setStyles(true))}>Tags <kbd>T</kbd></button>
+          <button type="button" onClick={() => void quickAdd()}>List <kbd>A</kbd></button>
           <button type="button" onClick={next} disabled={!place?.id}>Next <kbd>N</kbd></button>
           <button type="button" onClick={() => setHelp(true)}>Keys <kbd>?</kbd></button>
         </footer>
@@ -218,6 +231,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
       {gate && room?.gate && (
         <Gate sceneId={sceneId} gate={room.gate} canSkip={room.can.skip_gate} onDone={() => { setGate(false); go(); }} onCancel={() => setGate(false)} />
       )}
+      {listing && <ListPanel sceneId={sceneId} onClose={() => setListing(false)} />}
       {styles && room && <StylePanel sceneId={sceneId} room={room} reload={reload} onClose={() => setStyles(false)} />}
       {help && (
         <div className="overlay in-side" onClick={() => setHelp(false)}>
@@ -229,11 +243,13 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
               <dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>Previous or next key moment</dd>
               <dt><kbd>M</kbd></dt><dd>Star a key moment at this time, then label it if you like</dd>
               <dt><kbd>T</kbd></dt><dd>Style tags</dd>
+              <dt><kbd>A</kbd></dt><dd>Add to your most recent list; press again to undo</dd>
+              <dt><kbd>Shift</kbd> <kbd>A</kbd></dt><dd>Choose another list or create one</dd>
               <dt><kbd>N</kbd></dt><dd>Next scene</dd>
-              <dt><kbd>Esc</kbd></dt><dd>Back to browse</dd>
+              <dt><kbd>Esc</kbd></dt><dd>Back to browse, or to the list you are playing</dd>
               <dt><kbd>?</kbd></dt><dd>Show or hide this list</dd>
             </dl>
-            <p className="dim">Coming in later steps: screenshots (S) and lists (A).</p>
+            <p className="dim">Coming in a later step: screenshots (S).</p>
             <button type="button" onClick={() => setHelp(false)}>Close</button>
           </div>
         </div>

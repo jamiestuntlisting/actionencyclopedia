@@ -2,9 +2,10 @@
 // and reported comments. Team members and admins confirm, correct or reject each one.
 import { Hono } from 'hono';
 import { requireRole } from './auth';
-import { createScene } from './catalogue';
+import { createScene, insertTitle } from './catalogue';
 import { type AppEnv, hasRole, now } from './env';
 import { parseVideoUrl } from './video';
+import { WikidataBusy, getTitle } from './wikidata';
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const name = (email: unknown) => (typeof email === 'string' ? email.split('@')[0] : 'someone');
@@ -110,7 +111,21 @@ review.post('/review/videos/:id', requireRole('team'), async (c) => {
     await decide(c, c.req.param('id'), 'rejected', user.id).run();
     return c.json({ ok: true });
   }
-  const p = JSON.parse(item.payload) as { platform: string; video_id: string; scene_name: string | null; action_tag_ids: string[]; channel_id?: string; channel_name?: string; duration_seconds?: number };
+  const p = JSON.parse(item.payload) as { platform: string; video_id: string; scene_name: string | null; action_tag_ids: string[]; wikidata_id?: string | null; channel_id?: string; channel_name?: string; duration_seconds?: number };
+  // When the reviewer leaves the film alone, use the film the collector already matched, adding it to the catalogue if it is new.
+  if (!body.title_id && p.wikidata_id) {
+    let titleId = (await c.env.DB.prepare('SELECT id FROM titles WHERE wikidata_id = ?').bind(p.wikidata_id).first<{ id: string }>())?.id;
+    if (!titleId) {
+      try {
+        const t = await getTitle(p.wikidata_id);
+        if (t) titleId = await insertTitle(c.env, { ...t, budget_source: t.budget_amount != null ? 'Wikidata' : null });
+      } catch (err) {
+        if (err instanceof WikidataBusy) return c.json({ error: 'Wikidata is busy. Wait a minute and try again.' }, 429);
+        throw err;
+      }
+    }
+    if (titleId) body.title_id = titleId;
+  }
   const made = await createScene(c.env, { ...body, video_url: videoUrl(p.platform, p.video_id) }, item.proposed_by, p);
   if ('error' in made) return c.json({ error: made.error }, made.status);
   const same = body.name === p.scene_name && JSON.stringify([...((body.action_tag_ids as string[]) ?? [])].sort()) === JSON.stringify([...p.action_tag_ids].sort());

@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { type Tag, api } from './api';
 import { linkProps } from './router';
 
-interface Video { id: string; kind: string; by: string; video_title?: string; channel_name?: string | null; film_name: string; scene_name: string | null; action_tag_ids: string[]; note: string | null; url: string; violence_estimate?: number }
+interface Video { id: string; kind: string; by: string; video_title?: string; channel_name?: string | null; film_name: string; wikidata_id?: string | null; scene_name: string | null; action_tag_ids: string[]; note: string | null; url: string; violence_estimate?: number }
 interface Queue {
   videos: Video[];
   corrections: { id: string; by: string; scene_id: string; scene_name: string; message: string }[];
@@ -20,14 +20,22 @@ function useActionTags() {
   return tags;
 }
 
+/** Picked action types as chips, with a pull-down menu to add another. The first one picked is the main one. */
 function TagPicker({ tags, picked, onChange }: { tags: Tag[]; picked: string[]; onChange(next: string[]): void }) {
+  const left = tags.filter((t) => !picked.includes(t.id));
   return (
     <div className="chips">
-      {tags.map((t) => (
-        <label key={t.id} className={`chip pick ${picked.includes(t.id) ? 'on' : ''}`}>
-          <input type="checkbox" checked={picked.includes(t.id)} onChange={() => onChange(picked.includes(t.id) ? picked.filter((x) => x !== t.id) : [...picked, t.id])} /> {t.name}
-        </label>
+      {picked.map((id) => (
+        <button key={id} type="button" className="chip on" title="Remove" onClick={() => onChange(picked.filter((x) => x !== id))}>
+          {tags.find((t) => t.id === id)?.name ?? id} ×
+        </button>
       ))}
+      {left.length > 0 && (
+        <select aria-label="Add an action type" value="" onChange={(e) => { if (e.target.value) onChange([...picked, e.target.value]); }}>
+          <option value="">{picked.length ? 'Add another…' : 'Choose…'}</option>
+          {left.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      )}
     </div>
   );
 }
@@ -61,7 +69,6 @@ export function Review() {
               <div key={c.id} className="panel">
                 <p><strong>{c.scene_name}</strong> <span className="dim">· from {c.by}</span></p>
                 <p>{c.message}</p>
-                <p className="dim small">Make the change on the Team page (edit the scene, or edit its film for credits and budget), then mark it done here.</p>
                 <div className="row">
                   <a className="button" href={`/scene/${c.scene_id}`} target="_blank" rel="noreferrer">Open scene</a>
                   <button type="button" className="primary" onClick={() => act(`/api/review/corrections/${c.id}`, { done: true })}>Done</button>
@@ -138,28 +145,28 @@ function VideoItem({ v, titles, tags, onDone }: { v: Video; titles: TitleRow[]; 
   return (
     <form className="panel grid" onSubmit={(e) => { e.preventDefault(); send({ title_id: chosen, name, action_tag_ids: picked, violence_estimate: violence }); }}>
       <p className="wide">
-        <a href={v.url} target="_blank" rel="noreferrer">Watch the video</a> <span className="dim">· from {v.by} · {v.kind === 'new_find' ? 'its guess for the film is' : 'they say it is from'} “{v.film_name}”</span>
-        {v.video_title && <><br /><span className="dim">Video title: {v.video_title}{v.channel_name ? ` · channel: ${v.channel_name}` : ''}</span></>}
-        {v.note && <><br /><span className="dim">Note: {v.note}</span></>}
+        <a href={v.url} target="_blank" rel="noreferrer">{v.video_title ?? 'Watch the video'}</a>
+        <span className="dim">{v.channel_name ? ` · ${v.channel_name}` : ''}{v.kind === 'new_find' ? '' : ` · from ${v.by}`}</span>
+        {v.note && <><br /><span className="dim">{v.note}</span></>}
       </p>
       <div className="field">
         <label htmlFor={`f-${v.id}`}>Film or show</label>
-        <select id={`f-${v.id}`} value={chosen} onChange={(e) => setTitleId(e.target.value)} required>
-          <option value="">Choose…</option>
+        <select id={`f-${v.id}`} value={chosen} onChange={(e) => setTitleId(e.target.value)} required={!v.wikidata_id}>
+          <option value="">{v.wikidata_id ? v.film_name : 'Choose…'}</option>
           {titles.map((t) => <option key={t.id} value={t.id}>{t.name}{t.year ? ` (${t.year})` : ''}</option>)}
         </select>
-        <span className="dim small">Not listed? <a {...linkProps('/team')}>Add the film on the Team page</a> first.</span>
+        {!v.wikidata_id && !chosen && <span className="dim small">“{v.film_name}” · <a {...linkProps('/team')}>Add a film</a></span>}
       </div>
       <div className="field"><label htmlFor={`n-${v.id}`}>Scene name</label><input id={`n-${v.id}`} value={name} onChange={(e) => setName(e.target.value)} required /></div>
-      <fieldset className="wide"><legend>Action types. The first one ticked is the main one.</legend><TagPicker tags={tags} picked={picked} onChange={setPicked} /></fieldset>
+      <fieldset className="wide"><legend>Action types</legend><TagPicker tags={tags} picked={picked} onChange={setPicked} /></fieldset>
       <div className="field">
-        <label htmlFor={`v-${v.id}`}>Violence estimate</label>
+        <label htmlFor={`v-${v.id}`}>Violence</label>
         <select id={`v-${v.id}`} value={violence} onChange={(e) => setViolence(e.target.value)}>
           <option value="">Not set</option>{[1, 2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}
         </select>
       </div>
       <div className="row wide">
-        <button type="submit" className="primary">Accept and publish</button>
+        <button type="submit" className="primary">Publish</button>
         <button type="button" onClick={() => send({ accept: false })}>Reject</button>
       </div>
       {error && <p className="error wide" role="alert">{error}</p>}
@@ -184,12 +191,12 @@ export function AddVideo() {
     <section>
       <h2>Add a video</h2>
       <form className="panel grid" onSubmit={save}>
-        <p className="wide dim">Single scenes only: no compilations, trailers, top-10 lists or reaction videos. The team reviews every video before it appears.</p>
+        <p className="wide dim">Single scenes only.</p>
         <div className="field wide"><label htmlFor="a-url">YouTube or Vimeo link</label><input id="a-url" type="url" required value={form.video_url} onChange={set('video_url')} /></div>
-        <div className="field"><label htmlFor="a-film">Film or show it is from</label><input id="a-film" required value={form.film_name} onChange={set('film_name')} /></div>
-        <div className="field"><label htmlFor="a-scene">Name for the scene (optional)</label><input id="a-scene" value={form.scene_name} onChange={set('scene_name')} /></div>
+        <div className="field"><label htmlFor="a-film">Film or show</label><input id="a-film" required value={form.film_name} onChange={set('film_name')} /></div>
+        <div className="field"><label htmlFor="a-scene">Scene name (optional)</label><input id="a-scene" value={form.scene_name} onChange={set('scene_name')} /></div>
         <fieldset className="wide"><legend>Action types (optional)</legend><TagPicker tags={tags} picked={picked} onChange={setPicked} /></fieldset>
-        <div className="field wide"><label htmlFor="a-note">Anything the team should know (optional)</label><input id="a-note" value={form.note} onChange={set('note')} maxLength={500} /></div>
+        <div className="field wide"><label htmlFor="a-note">Note (optional)</label><input id="a-note" value={form.note} onChange={set('note')} maxLength={500} /></div>
         <div className="row wide"><button className="primary" type="submit">Send for review</button></div>
         {message && <p className={`wide ${message.error ? 'error' : ''}`} role="status">{message.text}</p>}
       </form>
@@ -211,7 +218,7 @@ export function Channels() {
   return (
     <section>
       <h2>Approved channels</h2>
-      <p className="dim">Clips the daily collector finds on these channels are published without review. Everything else waits in the review queue.</p>
+      <p className="dim">Published without review.</p>
       {rows.length > 0 && (
         <div className="scroll">
           <table>

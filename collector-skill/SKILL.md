@@ -40,6 +40,9 @@ of call for the day. On 503 a key is missing in the app: stop and report it.
 
 For each YouTube channel in `approved_channels`: `GET /channel?channel_id={id}`. Judge each result as in step 4.
 
+The answer holds the channel's 50 newest uploads and a `next_page_token`. To go further back (for example when asked to
+add a whole channel), call again with `&page_token={next_page_token}` until it comes back `null`.
+
 ### 3. Pick today's theme and search
 
 Pick one genre or niche that is not in `themes_covered`: for example "Indonesian martial arts films",

@@ -25,7 +25,7 @@ describe('collector interface', () => {
     const url = new URL(String(input));
     const item = (id: string) => ({ id, snippet: { title: videos[id].title, description: 'desc', channelId: videos[id].channel, channelTitle: 'Chan' }, contentDetails: { duration: videos[id].seconds }, status: { embeddable: videos[id].embeddable !== false, privacyStatus: 'public' } });
     if (url.pathname.endsWith('/youtube/v3/search')) { searches++; return Response.json({ items: Object.keys(videos).map((videoId) => ({ id: { videoId } })) }); }
-    if (url.pathname.endsWith('/youtube/v3/playlistItems')) return Response.json({ items: [{ contentDetails: { videoId: 'goodclip001' } }] });
+    if (url.pathname.endsWith('/youtube/v3/playlistItems')) return Response.json({ items: [{ contentDetails: { videoId: 'goodclip001' } }], ...(url.searchParams.get('pageToken') ? {} : { nextPageToken: 'PAGE2' }) });
     if (url.pathname.endsWith('/youtube/v3/videos')) return Response.json({ items: url.searchParams.get('id')!.split(',').filter((id) => videos[id]).map(item) });
     if (url.hostname === 'www.wikidata.org') {
       if (url.searchParams.get('action') === 'wbsearchentities') return Response.json({ search: [{ id: 'Q840297', label: 'El Mariachi', description: '1992 film' }] });
@@ -74,6 +74,8 @@ describe('collector interface', () => {
     expect(searches).toBe(1);
     expect((await bot('/search?platform=vimeo&q=x')).status).toBe(503); // no Vimeo token in this test
     expect((await json(bot('/channel?channel_id=UCapprovedchannel1'))).results).toHaveLength(1);
+    expect((await json(bot('/channel?channel_id=UCapprovedchannel1'))).next_page_token).toBe('PAGE2');
+    expect((await json(bot('/channel?channel_id=UCapprovedchannel1&page_token=PAGE2'))).next_page_token).toBeNull();
     expect((await bot('/channel?channel_id=bad')).status).toBe(502);
   });
 

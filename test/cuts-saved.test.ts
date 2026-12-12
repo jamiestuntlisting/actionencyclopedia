@@ -22,6 +22,7 @@ describe('saved breakdowns', () => {
 
   it('lets trusted people save a breakdown that everyone can then see', async () => {
     expect(await json(client(ctx.env).call(`/api/scenes/${scene}/cuts`))).toEqual({ breakdown: null, can_save: false });
+    expect(await json(client(ctx.env).call('/api/cuts'))).toEqual({ scenes: {} });
     expect((await put(client(ctx.env), scene, good)).status).toBe(401);
     expect((await put(fan, scene, good)).status).toBe(403);
     expect((await put(team, 'nope', good)).status).toBe(404);
@@ -34,6 +35,8 @@ describe('saved breakdowns', () => {
     expect(seen.breakdown.cuts).toEqual([{ t: 2, score: 0.3, thumb: pic, kind: 'cut' }, { t: 5, score: 0.2, thumb: pic, kind: 'change', pinned: true }]);
     expect(seen.breakdown.sneaky).toBeUndefined();
     expect((await json(team.call(`/api/scenes/${scene}/cuts`))).can_save).toBe(true);
+    // The browse page asks which scenes have one, and how many shots: one cut strong enough makes two shots.
+    expect(await json(client(ctx.env).call('/api/cuts'))).toEqual({ scenes: { [scene]: 2 } });
   });
 
   it('refuses anything that is not a breakdown, and deletes on request', async () => {

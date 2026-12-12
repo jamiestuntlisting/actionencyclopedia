@@ -26,6 +26,18 @@ const visible = async (c: { env: AppEnv['Bindings']; get(k: 'user'): AppEnv['Var
   return !!scene && (scene.status === 'published' || hasRole(c.get('user'), 'super_user'));
 };
 
+/** Which scenes have a saved breakdown, and how many shots each has, for the browse page. */
+cuts.get('/cuts', async (c) => {
+  const scenes: Record<string, number | null> = {};
+  let cursor: string | undefined;
+  do {
+    const page = await c.env.SHOTS.list({ prefix: 'cuts/', cursor, include: ['customMetadata'] });
+    for (const o of page.objects) scenes[o.key.slice(5, -5)] = Number(o.customMetadata?.shots) || null;
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return c.json({ scenes }, 200, { 'cache-control': 'no-store' });
+});
+
 cuts.get('/scenes/:id/cuts', async (c) => {
   const id = c.req.param('id');
   if (!(await visible(c, id))) return c.json({ error: 'No such scene.' }, 404);
@@ -58,7 +70,9 @@ cuts.put('/scenes/:id/cuts', requireRole('super_user'), async (c) => {
     frame: frameOf(body.frame),
     complete: body.complete === true, madeAt: now() * 1000, savedBy: c.get('user')!.id,
   };
-  await c.env.SHOTS.put(key(id), JSON.stringify(breakdown), { httpMetadata: { contentType: 'application/json' } });
+  // The number of shots rides along with the file, so the browse page can show it without opening each one.
+  const shots = 1 + list.filter((x) => x.kind === 'cut' && (x.pinned || x.score >= breakdown.threshold)).length;
+  await c.env.SHOTS.put(key(id), JSON.stringify(breakdown), { httpMetadata: { contentType: 'application/json' }, customMetadata: { shots: String(shots) } });
   return c.json({ ok: true });
 });
 

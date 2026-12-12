@@ -216,3 +216,8 @@ button.shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit:
 .cuts-beat { position: absolute; top: 6px; height: 78px; width: 0; border-left: 2px dotted var(--fg); opacity: .8; pointer-events: none; }
 @media (max-width: 720px) { .cuts-stage { grid-template-columns: 1fr; } }
 .cuts-zoom .pick input { flex: none; }
+
+/* A scene card on the browse page, with a link over its picture when the scene has a saved breakdown. */
+.card-wrap { position: relative; display: grid; align-content: start; }
+.cuts-badge { position: absolute; left: 6px; top: 6px; background: #f4d35e; border-color: #12100e; color: #12100e; font-size: 12px; font-weight: 600; text-decoration: none; }
+.cuts-badge:hover { background: #fff; }

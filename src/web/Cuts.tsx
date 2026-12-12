@@ -36,7 +36,29 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const onEnded = useRef<() => void>(() => {});
   const stop = useRef<(complete: boolean) => void>(() => {});
 
-  useEffect(() => { setSaved(undefined); void loadBreakdown(sceneId).then((b) => { setSaved(b ?? null); if (b) { setThreshold(b.threshold); setChangeThreshold(b.changeThreshold ?? DEFAULT_CHANGE); } }); }, [sceneId]);
+  // The breakdown saved for everyone wins. Failing that, one this browser made earlier.
+  const [canSave, setCanSave] = useState(false);
+  const [shared, setShared] = useState<'none' | 'waiting' | 'saved' | 'failed'>('none');
+  useEffect(() => {
+    let gone = false;
+    setSaved(undefined); setShared('none');
+    void (async () => {
+      const server = await api<{ breakdown: Breakdown | null; can_save: boolean }>(`/api/scenes/${sceneId}/cuts`).catch(() => null);
+      const b = server?.breakdown ?? (await loadBreakdown(sceneId)) ?? null;
+      if (gone) return;
+      setCanSave(!!server?.can_save);
+      setSaved(b);
+      setShared(server?.breakdown ? 'saved' : b ? 'waiting' : 'none');
+      if (b) { setThreshold(b.threshold); setChangeThreshold(b.changeThreshold ?? DEFAULT_CHANGE); }
+    })();
+    return () => { gone = true; };
+  }, [sceneId]);
+  // A moment after the last change, send it to the server for everyone.
+  useEffect(() => {
+    if (shared !== 'waiting' || !canSave || !saved) return;
+    const timer = setTimeout(() => { api(`/api/scenes/${sceneId}/cuts`, saved, 'PUT').then(() => setShared('saved')).catch(() => setShared('failed')); }, 900);
+    return () => clearTimeout(timer);
+  }, [shared, canSave, saved, sceneId]);
   useEffect(() => () => { stop.current = () => {}; stopSharing(); }, []);
 
   useEffect(() => {
@@ -132,7 +154,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
         first: first || cuts[0]?.thumb || '', cuts, threshold, changeThreshold, complete, madeAt: Date.now(),
       };
       stopSharing();
-      setRunning(null); setSaved(b);
+      setRunning(null); setSaved(b); setShared('waiting');
       void saveBreakdown(b);
       p.pause(); p.seek(0);
     };
@@ -152,7 +174,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const beat = current && ([...current.beats].reverse().find((x) => x.start <= time + 0.02) ?? current.beats[0]);
   const changes = shots.reduce((n, x) => n + x.beats.length - 1, 0);
 
-  const keep = (b: Breakdown) => { setSaved(b); void saveBreakdown(b); };
+  const keep = (b: Breakdown) => { setSaved(b); setShared('waiting'); void saveBreakdown(b); };
   const setSensitivity = (v: number) => { setThreshold(v); if (saved) keep({ ...saved, threshold: v }); };
   const setChanges = (v: number) => { setChangeThreshold(v); if (saved) keep({ ...saved, changeThreshold: v }); };
   /** Corrections by hand: a cut that is really the same shot, a change that is really a cut, or a still that is not wanted. */
@@ -160,7 +182,11 @@ export function Cuts({ sceneId }: { sceneId: string }) {
     if (!saved) return;
     keep({ ...saved, cuts: saved.cuts.flatMap((c) => (c !== cut ? [c] : as === 'gone' ? [] : [{ ...c, kind: as, pinned: true }])) });
   };
-  const clear = () => { void deleteBreakdown(sceneId); setSaved(null); setThreshold(DEFAULT_THRESHOLD); setChangeThreshold(DEFAULT_CHANGE); };
+  const clear = () => {
+    if (canSave && shared !== 'none' && !confirm('Remove this breakdown for everyone?')) return;
+    if (canSave) void api(`/api/scenes/${sceneId}/cuts`, {}, 'DELETE').catch(() => {});
+    void deleteBreakdown(sceneId); setShared('none'); setSaved(null); setThreshold(DEFAULT_THRESHOLD); setChangeThreshold(DEFAULT_CHANGE); };
+  const fixable = canSave || shared !== 'saved';
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -205,7 +231,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
             <span role="status">Watching the scene: {shots.length} shots so far. Keep this tab in front and the mouse off the picture.</span>
             <button type="button" onClick={() => stop.current(false)}>Stop here</button>
           </>
-        ) : saved ? (
+        ) : saved && fixable ? (
           <>
             <label className="cuts-knob">Cuts
               <input type="range" min={WEAKEST} max={STRONGEST} step={0.01} value={WEAKEST + STRONGEST - threshold} onChange={(e) => setSensitivity(WEAKEST + STRONGEST - Number(e.target.value))} />
@@ -216,7 +242,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
             <button type="button" onClick={() => void detect()}>Find the cuts again</button>
             <button type="button" onClick={clear}>Clear</button>
           </>
-        ) : saved === null && (
+        ) : saved ? null : saved === null && (
           <button type="button" className="primary" onClick={() => void detect()} disabled={!duration && !player.current}>Find the cuts</button>
         )}
       </div>
@@ -226,6 +252,14 @@ export function Cuts({ sceneId }: { sceneId: string }) {
           {canCapture()
             ? 'Press “Find the cuts” and choose “This tab” when the browser asks. The scene then plays through once from the start while the app watches for every cut. Nothing is downloaded, and the result is kept in this browser.'
             : CANNOT.replace('Screenshots can be taken', 'Cuts can be found')}
+        </p>
+      )}
+      {saved && !running && (
+        <p className="dim" role="status">
+          {shared === 'saved' ? (canSave ? 'Saved for everyone. Your changes here are saved as you make them.' : 'This breakdown is saved for everyone.')
+            : shared === 'failed' ? 'This could not be saved for everyone. It is kept in this browser; change anything to try again.'
+            : canSave ? 'Saving for everyone…'
+            : 'This breakdown is kept in this browser only. A super user, team member or admin can save one for everyone.'}
         </p>
       )}
       {saved && !saved.complete && !running && <p className="dim">This run was stopped at {stamp(saved.duration)}, so the breakdown covers the scene up to there.</p>}
@@ -255,7 +289,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
                       <button type="button" onClick={() => seek(x.start)} aria-label={i ? `Go to ${stamp(x.start)} in shot ${s.n}` : `Go to shot ${s.n}`}>{x.thumb && <img src={x.thumb} alt="" loading="lazy" />}</button>
                       {i === 0 ? <figcaption className="mono"><strong>{secs(s.length)}</strong></figcaption> : <figcaption className="mono same" title="Same shot, a big change in the picture">+{secs(x.start - s.start)}</figcaption>}
                       <span className="comic-n mono">{i === 0 ? `${s.n} · ` : ''}{stamp(x.start)}</span>
-                      {x.cut && !running && (
+                      {x.cut && !running && fixable && (
                         <span className="comic-fix">
                           {i === 0
                             ? <button type="button" className="chip" title="Not a cut: this is the same shot as the one before" onClick={() => mark(x.cut!, 'change')}>Same shot</button>

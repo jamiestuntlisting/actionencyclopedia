@@ -1,0 +1,60 @@
+// Cuts (test): the shot-by-shot breakdown of a scene, made in a trusted person's browser and saved here so
+// everyone sees the same one. One per scene, kept as a single file beside the screenshots. The stills inside it
+// are small pictures grabbed from the player on that person's screen; no video is fetched.
+import { Hono } from 'hono';
+import { requireRole } from './auth';
+import { type AppEnv, hasRole, now } from './env';
+
+const MAX_BYTES = 12 * 1024 * 1024;
+const MAX_STILLS = 1500;
+const MAX_STILL_CHARS = 150_000;
+const key = (sceneId: string) => `cuts/${sceneId}.json`;
+const still = (v: unknown) => (typeof v === 'string' && v.length <= MAX_STILL_CHARS && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v) ? v : '');
+const num = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
+
+export const cuts = new Hono<AppEnv>();
+
+const visible = async (c: { env: AppEnv['Bindings']; get(k: 'user'): AppEnv['Variables']['user'] }, id: string) => {
+  const scene = await c.env.DB.prepare('SELECT status FROM scenes WHERE id = ?').bind(id).first<{ status: string }>();
+  return !!scene && (scene.status === 'published' || hasRole(c.get('user'), 'super_user'));
+};
+
+cuts.get('/scenes/:id/cuts', async (c) => {
+  const id = c.req.param('id');
+  if (!(await visible(c, id))) return c.json({ error: 'No such scene.' }, 404);
+  const object = await c.env.SHOTS.get(key(id));
+  const can_save = hasRole(c.get('user'), 'super_user');
+  if (!object) return c.json({ breakdown: null, can_save });
+  return c.json({ breakdown: await object.json(), can_save }, 200, { 'cache-control': 'no-store' });
+});
+
+cuts.put('/scenes/:id/cuts', requireRole('super_user'), async (c) => {
+  const id = c.req.param('id');
+  if (!(await visible(c, id))) return c.json({ error: 'No such scene.' }, 404);
+  const text = await c.req.text();
+  if (text.length > MAX_BYTES) return c.json({ error: 'That breakdown is too large to save.' }, 413);
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(text); } catch { return c.json({ error: 'That is not a breakdown.' }, 400); }
+  const duration = num(body?.duration, 24 * 3600);
+  if (!duration || !Array.isArray(body.cuts) || body.cuts.length > MAX_STILLS) return c.json({ error: 'That is not a breakdown.' }, 400);
+  // Only the parts we know are kept, each checked, so nothing else can ride along.
+  const list = [];
+  for (const raw of body.cuts as Record<string, unknown>[]) {
+    const t = num(raw?.t, duration), score = num(raw?.score, 1), thumb = still(raw?.thumb);
+    if (t == null || score == null || !thumb) return c.json({ error: 'That is not a breakdown.' }, 400);
+    list.push({ t, score, thumb, kind: raw.kind === 'change' ? 'change' : 'cut', ...(raw.pinned === true ? { pinned: true } : {}) });
+  }
+  const breakdown = {
+    sceneId: id, videoId: typeof body.videoId === 'string' ? body.videoId.slice(0, 64) : '', duration,
+    first: still(body.first), cuts: list,
+    threshold: num(body.threshold, 1) ?? 0.1, changeThreshold: num(body.changeThreshold, 1) ?? 0.12,
+    complete: body.complete === true, madeAt: now() * 1000, savedBy: c.get('user')!.id,
+  };
+  await c.env.SHOTS.put(key(id), JSON.stringify(breakdown), { httpMetadata: { contentType: 'application/json' } });
+  return c.json({ ok: true });
+});
+
+cuts.delete('/scenes/:id/cuts', requireRole('super_user'), async (c) => {
+  await c.env.SHOTS.delete(key(c.req.param('id')));
+  return c.json({ ok: true });
+});

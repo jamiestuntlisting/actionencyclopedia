@@ -104,6 +104,8 @@ export interface Breakdown {
   cuts: Cut[];
   threshold: number;
   changeThreshold?: number;
+  /** Where the film's picture was within the player, when black bars were trimmed off the stills. */
+  frame?: Frame | null;
   /** False when the run was stopped before the end. */
   complete: boolean;
   madeAt: number;
@@ -140,6 +142,73 @@ export function paceOf(shots: Shot[]): Pace | null {
     shortest: lens[0], longest: lens[lens.length - 1],
     perMinute: total > 0 ? ((shots.length - 1) / total) * 60 : 0,
   };
+}
+
+/** Where the film's own picture sits inside the player, as fractions of the player's width and height. */
+export interface Frame { x: number; y: number; w: number; h: number }
+export const FRAME_W = 320, FRAME_H = 180;
+/** Black is rarely quite black once a video has been squeezed. */
+const DARK = 24;
+
+/**
+ * Works out where the black bars are, so stills can be trimmed to the film itself. Looked at through the whole run:
+ * a bar is a row or column that is nearly always black. The player's own title or a suggested-video card
+ * may sit on a bar for a few seconds, which is why "nearly always" and not "always".
+ */
+export class FrameFinder {
+  private rows = new Uint32Array(FRAME_H);
+  private cols = new Uint32Array(FRAME_W);
+  private looks = 0;
+
+  /** One look at the player, as the RGBA pixels of a FRAME_W by FRAME_H copy. */
+  add(rgba: Uint8ClampedArray) {
+    this.looks++;
+    const rowLit = new Uint8Array(FRAME_H), colLit = new Uint8Array(FRAME_W);
+    // Corners are left out of each test: that is where watermarks and player buttons live.
+    const x0 = Math.round(FRAME_W * 0.1), x1 = FRAME_W - x0, y0 = Math.round(FRAME_H * 0.1), y1 = FRAME_H - y0;
+    for (let y = 0; y < FRAME_H; y++) {
+      for (let x = 0; x < FRAME_W; x++) {
+        const i = (y * FRAME_W + x) * 4;
+        if ((rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8 <= DARK) continue;
+        if (x >= x0 && x < x1) rowLit[y] = 1;
+        if (y >= y0 && y < y1) colLit[x] = 1;
+      }
+    }
+    for (let y = 0; y < FRAME_H; y++) this.rows[y] += rowLit[y];
+    for (let x = 0; x < FRAME_W; x++) this.cols[x] += colLit[x];
+  }
+
+  /** The film's picture, or null when there are no bars to trim or too little has been seen to be sure. */
+  frame(): Frame | null {
+    if (this.looks < 12) return null;
+    const need = this.looks * 0.15;
+    const span = (lit: Uint32Array): [number, number] => {
+      let a = 0, b = lit.length - 1;
+      while (a < b && lit[a] < need) a++;
+      while (b > a && lit[b] < need) b--;
+      // The edge of a bar is soft, so step one line into the picture wherever there is a bar.
+      return [a > 0 ? a + 1 : 0, b < lit.length - 1 ? b : lit.length];
+    };
+    const [top, bottom] = span(this.rows), [left, right] = span(this.cols);
+    const f = { x: left / FRAME_W, y: top / FRAME_H, w: (right - left) / FRAME_W, h: (bottom - top) / FRAME_H };
+    // A very dark scene can look like one big bar. Do not trim to a sliver.
+    if (f.w < 0.4 || f.h < 0.3) return null;
+    return f.w > 0.985 && f.h > 0.985 ? null : f;
+  }
+}
+
+/** A still cut down to the film's picture and saved small. */
+export async function trimStill(dataUrl: string, frame: Frame | null, width = 480): Promise<string> {
+  if (!dataUrl) return dataUrl;
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const f = frame ?? { x: 0, y: 0, w: 1, h: 1 };
+  const sw = f.w * img.naturalWidth, sh = f.h * img.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(Math.min(width, sw)); canvas.height = Math.round((canvas.width * sh) / sw);
+  canvas.getContext('2d')!.drawImage(img, f.x * img.naturalWidth, f.y * img.naturalHeight, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.72);
 }
 
 /** The player only says where it is a few times a second. This fills in the moments between. */

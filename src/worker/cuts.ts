@@ -12,6 +12,13 @@ const key = (sceneId: string) => `cuts/${sceneId}.json`;
 const still = (v: unknown) => (typeof v === 'string' && v.length <= MAX_STILL_CHARS && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v) ? v : '');
 const num = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
 
+/** Where the film's picture sat within the player: four fractions, or nothing. */
+function frameOf(v: unknown) {
+  const f = v as Record<string, unknown> | null;
+  const x = num(f?.x, 1), y = num(f?.y, 1), w = num(f?.w, 1), h = num(f?.h, 1);
+  return x == null || y == null || !w || !h ? null : { x, y, w, h };
+}
+
 export const cuts = new Hono<AppEnv>();
 
 const visible = async (c: { env: AppEnv['Bindings']; get(k: 'user'): AppEnv['Variables']['user'] }, id: string) => {
@@ -48,6 +55,7 @@ cuts.put('/scenes/:id/cuts', requireRole('super_user'), async (c) => {
     sceneId: id, videoId: typeof body.videoId === 'string' ? body.videoId.slice(0, 64) : '', duration,
     first: still(body.first), cuts: list,
     threshold: num(body.threshold, 1) ?? 0.1, changeThreshold: num(body.changeThreshold, 1) ?? 0.12,
+    frame: frameOf(body.frame),
     complete: body.complete === true, madeAt: now() * 1000, savedBy: c.get('user')!.id,
   };
   await c.env.SHOTS.put(key(id), JSON.stringify(breakdown), { httpMetadata: { contentType: 'application/json' } });

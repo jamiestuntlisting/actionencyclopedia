@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { CANNOT, canCapture, stopSharing, watchElement } from './capture';
-import { type Beat, type Breakdown, Clock, type Cut, CutFinder, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, paceOf, saveBreakdown, shotsOf } from './cuts';
+import { type Beat, type Breakdown, Clock, type Cut, CutFinder, FRAME_H, FRAME_W, FrameFinder, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, paceOf, saveBreakdown, shotsOf, trimStill } from './cuts';
 import { type Player, createPlayer } from './player';
 import { linkProps } from './router';
 
@@ -116,11 +116,17 @@ export function Cuts({ sceneId }: { sceneId: string }) {
     const big = document.createElement('canvas');
     const still = () => {
       const a = feed.area();
-      big.width = 480; big.height = Math.round((480 * a.h) / a.w);
+      // Taken a little large: at the end each still is trimmed to the film's picture and saved smaller.
+      big.width = 640; big.height = Math.round((640 * a.h) / a.w);
       big.getContext('2d')!.drawImage(feed.video, a.x, a.y, a.w, a.h, 0, 0, big.width, big.height);
-      return big.toDataURL('image/jpeg', 0.7);
+      return big.toDataURL('image/jpeg', 0.88);
     };
     const finder = new CutFinder();
+    const bars = new FrameFinder();
+    const wide = document.createElement('canvas');
+    wide.width = FRAME_W; wide.height = FRAME_H;
+    const wg = wide.getContext('2d', { willReadFrequently: true })!;
+    let barsAt = 0;
     const cuts: Cut[] = [];
     let first = '', done = false, seen = 0, since = 0;
     // The shared picture is not on the page, so we look at it once per screen refresh; repeats of the same picture are skipped.
@@ -134,6 +140,12 @@ export function Cuts({ sceneId }: { sceneId: string }) {
         g.drawImage(feed.video, a.x, a.y + a.h * 0.15, a.w, a.h * 0.7, 0, 0, SIG_W, SIG_H);
         const found = finder.push(grey(g.getImageData(0, 0, SIG_W, SIG_H).data), t);
         seen = finder.seen;
+        // A few times a second, note which parts of the player are black. The first seconds are skipped: the player shows its title then.
+        if (t > 4 && performance.now() - barsAt > 180) {
+          barsAt = performance.now();
+          wg.drawImage(feed.video, a.x, a.y, a.w, a.h, 0, 0, FRAME_W, FRAME_H);
+          bars.add(wg.getImageData(0, 0, FRAME_W, FRAME_H).data);
+        }
         since ||= performance.now();
         if (seen < 3 && performance.now() - since > 5000) {
           stopSharing(); done = true; setRunning(null); p.pause();
@@ -149,14 +161,18 @@ export function Cuts({ sceneId }: { sceneId: string }) {
     stop.current = (complete) => {
       if (done) return;
       done = true;
-      const b: Breakdown = {
-        sceneId, videoId: videoId.current, duration: complete && live.current.duration ? live.current.duration : live.current.time,
-        first: first || cuts[0]?.thumb || '', cuts, threshold, changeThreshold, complete, madeAt: Date.now(),
-      };
+      const duration = complete && live.current.duration ? live.current.duration : live.current.time;
       stopSharing();
-      setRunning(null); setSaved(b); setShared('waiting');
-      void saveBreakdown(b);
       p.pause(); p.seek(0);
+      void (async () => {
+        // Trim the black bars off every still, so only the film's own picture is kept.
+        const frame = bars.frame();
+        const trim = (x: string) => trimStill(x, frame).catch(() => x);
+        const trimmed = await Promise.all(cuts.map(async (c) => ({ ...c, thumb: await trim(c.thumb) })));
+        const b: Breakdown = { sceneId, videoId: videoId.current, duration, first: await trim(first || cuts[0]?.thumb || ''), cuts: trimmed, threshold, changeThreshold, frame, complete, madeAt: Date.now() };
+        setRunning(null); setSaved(b); setShared('waiting');
+        void saveBreakdown(b);
+      })();
     };
     onEnded.current = () => stop.current(true);
     setRunning({ first: '', cuts: [] });

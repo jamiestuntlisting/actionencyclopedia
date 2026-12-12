@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Clock, CutFinder, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, shotsOf } from '../src/web/cuts';
+import { Clock, CutFinder, FRAME_H, FRAME_W, FrameFinder, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, shotsOf } from '../src/web/cuts';
 
 /** A small grey picture: a bright bar on a flat background, with a little grain. */
 function picture(background: number, bar: number, seed = 0): Uint8Array {
@@ -91,5 +91,42 @@ describe('finding cuts', () => {
     // Starting to play again does not jump ahead by the time spent paused.
     expect(c.read(9500, false)).toBe(10);
     expect(c.read(9600, true)).toBe(10);
+  });
+
+  it('finds the black bars round a film, even when the player draws on them for a while', () => {
+    /** A player picture: the film fills the middle, with bars of the given sizes (in lines) round it. */
+    const look = (top: number, side: number, film: number, titleOnBar = false) => {
+      const p = new Uint8ClampedArray(FRAME_W * FRAME_H * 4);
+      for (let y = 0; y < FRAME_H; y++) for (let x = 0; x < FRAME_W; x++) {
+        const inFilm = y >= top && y < FRAME_H - top && x >= side && x < FRAME_W - side;
+        const v = inFilm ? film : titleOnBar && y < 12 && x < 200 ? 240 : 8;
+        p.set([v, v, v, 255], (y * FRAME_W + x) * 4);
+      }
+      return p;
+    };
+    const wide = new FrameFinder();
+    // A letterboxed film: 20 lines of bar top and bottom. The player's title sits on the top bar for 3 looks in 40,
+    // and the film itself goes black for a few.
+    for (let i = 0; i < 40; i++) wide.add(look(20, 0, i % 9 === 0 ? 5 : 120, i < 3));
+    const f = wide.frame()!;
+    expect(f.x).toBe(0);
+    expect(f.w).toBe(1);
+    expect(f.y).toBeCloseTo(21 / FRAME_H);
+    expect(f.h).toBeCloseTo((FRAME_H - 21 - 21) / FRAME_H);
+
+    const old = new FrameFinder();
+    for (let i = 0; i < 40; i++) old.add(look(0, 40, 120));
+    expect(old.frame()).toMatchObject({ y: 0, h: 1 });
+    expect(old.frame()!.x).toBeCloseTo(41 / FRAME_W);
+
+    const full = new FrameFinder();
+    for (let i = 0; i < 40; i++) full.add(look(0, 0, 120));
+    expect(full.frame()).toBeNull();
+    const dark = new FrameFinder();
+    for (let i = 0; i < 40; i++) dark.add(look(0, 0, 5));
+    expect(dark.frame()).toBeNull();
+    const brief = new FrameFinder();
+    for (let i = 0; i < 5; i++) brief.add(look(20, 0, 120));
+    expect(brief.frame()).toBeNull();
   });
 });

@@ -24,6 +24,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const [saved, setSaved] = useState<Breakdown | null | undefined>(undefined);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [running, setRunning] = useState<{ first: string; cuts: Cut[] } | null>(null);
+  const [sized, setSized] = useState(true);
 
   const mount = useRef<HTMLDivElement>(null);
   const player = useRef<Player | null>(null);
@@ -231,21 +232,24 @@ export function Cuts({ sceneId }: { sceneId: string }) {
             <div><dt>Longest</dt><dd>{secs(pace.longest)}</dd></div>
             <div><dt>Cuts a minute</dt><dd>{pace.perMinute.toFixed(1)}</dd></div>
           </dl>
-          <Timeline shots={shots} duration={data.duration} time={time} current={current?.n ?? 0} follow={playing} onSeek={seek} />
           <section>
-            <h2>Every shot</h2>
-            <div className="cuts-grid">
+            <div className="row cuts-zoom">
+              <h2>Shot by shot</h2>
+              <label className="chip pick"><input type="checkbox" checked={sized} onChange={(e) => setSized(e.target.checked)} /> Wider panels for longer shots</label>
+              <span className="dim">Read it like a comic. Click a panel to play from it.</span>
+            </div>
+            <div className={`comic ${sized ? 'sized' : ''}`}>
               {shots.map((s) => (
-                <figure key={s.start} className={s.n === current?.n ? 'on' : ''}>
-                  <button type="button" className="thumb" onClick={() => seek(s.start)} aria-label={`Go to shot ${s.n}`}>{s.thumb && <img src={s.thumb} alt="" loading="lazy" />}</button>
-                  <figcaption>
-                    <span className="mono"><strong>{secs(s.length)}</strong> <span className="dim">· {s.n} · {stamp(s.start)}</span></span>
-                    {s.cut && !running && <button type="button" className="chip" title="Not a cut: join this shot to the one before" onClick={() => join(s)}>Join</button>}
-                  </figcaption>
+                <figure key={s.start} className={s.n === current?.n ? 'on' : ''} style={sized ? { flexGrow: Math.max(0.4, Math.min(8, s.length)), flexBasis: 110 + Math.min(8, s.length) * 55 } : undefined}>
+                  <button type="button" onClick={() => seek(s.start)} aria-label={`Go to shot ${s.n}`}>{s.thumb && <img src={s.thumb} alt="" loading="lazy" />}</button>
+                  <figcaption className="mono"><strong>{secs(s.length)}</strong></figcaption>
+                  <span className="comic-n mono">{s.n} · {stamp(s.start)}</span>
+                  {s.cut && !running && <button type="button" className="chip comic-join" title="Not a cut: join this shot to the one before" onClick={() => join(s)}>Join</button>}
                 </figure>
               ))}
             </div>
           </section>
+          <Timeline shots={shots} duration={data.duration} time={time} current={current?.n ?? 0} follow={playing} onSeek={seek} />
         </>
       )}
     </>
@@ -336,7 +340,7 @@ function Timeline({ shots, duration, time, current, follow, onSeek }: { shots: S
         <input type="range" min={0} max={1} step={0.01} value={zoom} onChange={(e) => zoomTo(Number(e.target.value))} aria-label="Zoom" />
         <button type="button" onClick={() => zoomTo(zoom + 0.15)} aria-label="Zoom in">+</button>
         <button type="button" onClick={() => zoomTo(0)}>Whole scene</button>
-        <span className="dim">Click a shot to play from it. Ctrl + scroll also zooms.</span>
+        <span className="dim">The same edit drawn to scale. Ctrl + scroll also zooms.</span>
       </div>
       <div className="cuts-scroll" ref={wrap}>
         <div className="cuts-line" style={{ width: Math.max(width, duration * scale) }}>

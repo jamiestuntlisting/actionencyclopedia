@@ -31,17 +31,32 @@ export const WEAKEST = 0.04;
 export const DEFAULT_THRESHOLD = 0.1;
 const LOOK = 3;
 
-export interface Found { t: number; score: number }
+/** A big change inside one shot (people walk in, the camera swings round) is measured against the last still taken. */
+export const WEAKEST_CHANGE = 0.07;
+export const DEFAULT_CHANGE = 0.12;
+/** Stills inside one shot are at least this far apart, in seconds. */
+const APART = 0.75;
+/** A change is over when the picture has not moved further for this long, or has been changing for the longest wait. */
+const SETTLED = 0.4, LONGEST_WAIT = 2;
+
+export type Kind = 'cut' | 'change';
+export interface Found { t: number; score: number; kind: Kind }
 
 /**
  * Fed one picture after another, reports cuts a few pictures late (it needs to see what follows).
  * A cut is one sudden change standing alone. Fast movement changes every picture a little, and a muzzle flash
  * changes two in a row (on, then off), so neither stands alone.
+ * Between cuts it also reports when the picture has drifted a long way from the last still: the same shot, but a new sight.
  */
 export class CutFinder {
   private last: Uint8Array | null = null;
-  private recent: Found[] = [];
+  private recent: { t: number; score: number }[] = [];
   private lastT = 0;
+  /** The picture the last still was taken from, and when. */
+  private still: Uint8Array | null = null;
+  private stillT = 0;
+  /** A change under way: when it began, and the furthest the picture has got from the last still. */
+  private rising: { since: number; peak: number; peakT: number } | null = null;
   /** How many different pictures have been seen. */
   seen = 0;
 
@@ -52,37 +67,64 @@ export class CutFinder {
     this.lastT = t;
     this.last = picture;
     this.seen++;
+    if (!this.still) { this.still = picture; this.stillT = t; }
     this.recent.push({ t, score });
     if (this.recent.length > LOOK * 2 + 1) this.recent.shift();
-    if (this.recent.length < LOOK * 2 + 1) return null;
-    const mid = this.recent[LOOK];
-    if (mid.score < WEAKEST) return null;
-    let next = 0;
-    for (let i = 0; i < this.recent.length; i++) if (i !== LOOK) next = Math.max(next, this.recent[i].score);
-    return mid.score >= next * 2 ? { t: mid.t, score: mid.score } : null;
+
+    if (this.recent.length === LOOK * 2 + 1) {
+      const mid = this.recent[LOOK];
+      let next = 0;
+      for (let i = 0; i < this.recent.length; i++) if (i !== LOOK) next = Math.max(next, this.recent[i].score);
+      if (mid.score >= WEAKEST && mid.score >= next * 2) {
+        // A new shot: its first still is taken now, so later changes are measured from here.
+        this.still = picture; this.stillT = mid.t; this.rising = null;
+        return { t: mid.t, score: mid.score, kind: 'cut' };
+      }
+    }
+    if (t - this.stillT < APART) return null;
+    const drift = difference(this.still, picture);
+    if (drift < WEAKEST_CHANGE) { this.rising = null; return null; }
+    // The picture is on its way somewhere new. Wait until it has stopped changing, so the still shows where it ended up.
+    if (!this.rising) this.rising = { since: t, peak: drift, peakT: t };
+    else if (drift > this.rising.peak * 1.03) { this.rising.peak = drift; this.rising.peakT = t; }
+    if (t - this.rising.peakT >= SETTLED || t - this.rising.since >= LONGEST_WAIT) {
+      const score = this.rising.peak;
+      this.rising = null; this.still = picture; this.stillT = t;
+      return { t, score, kind: 'change' };
+    }
+    return null;
   }
 }
 
-export interface Cut { t: number; score: number; thumb: string }
+export interface Cut { t: number; score: number; thumb: string; kind?: Kind; /** Set by hand, so the sliders leave it alone. */ pinned?: boolean }
 export interface Breakdown {
   sceneId: string; videoId: string; duration: number;
   /** The opening picture, for the first shot. */
   first: string;
   cuts: Cut[];
   threshold: number;
+  changeThreshold?: number;
   /** False when the run was stopped before the end. */
   complete: boolean;
   madeAt: number;
 }
-export interface Shot { n: number; start: number; end: number; length: number; thumb: string; cut: Cut | null }
+/** One still within a shot. The first is where the shot starts; any others are big changes inside it. */
+export interface Beat { start: number; end: number; thumb: string; cut: Cut | null }
+export interface Shot { n: number; start: number; end: number; length: number; thumb: string; cut: Cut | null; beats: Beat[] }
 
-/** The shots between the cuts that are at least as strong as the threshold. */
-export function shotsOf(b: Pick<Breakdown, 'duration' | 'first' | 'cuts'>, threshold: number): Shot[] {
-  const cuts = b.cuts.filter((c) => c.score >= threshold && c.t > 0 && c.t < b.duration).sort((x, y) => x.t - y.t);
+/** The shots between the cuts that are at least as strong as the threshold, each with the stills taken inside it. */
+export function shotsOf(b: Pick<Breakdown, 'duration' | 'first' | 'cuts'>, threshold: number, changeThreshold = DEFAULT_CHANGE): Shot[] {
+  const inside = (c: Cut) => c.t > 0 && c.t < b.duration;
+  const isCut = (c: Cut) => (c.kind ?? 'cut') === 'cut';
+  const all = b.cuts.filter(inside).sort((x, y) => x.t - y.t);
+  const cuts = all.filter((c) => isCut(c) && (c.pinned || c.score >= threshold));
+  const changes = all.filter((c) => !isCut(c) && (c.pinned || c.score >= changeThreshold));
   const starts: { t: number; thumb: string; cut: Cut | null }[] = [{ t: 0, thumb: b.first, cut: null }, ...cuts.map((c) => ({ t: c.t, thumb: c.thumb, cut: c }))];
   return starts.map((s, i) => {
     const end = i + 1 < starts.length ? starts[i + 1].t : b.duration;
-    return { n: i + 1, start: s.t, end, length: end - s.t, thumb: s.thumb, cut: s.cut };
+    const marks = [s, ...changes.filter((c) => c.t > s.t && c.t < end).map((c) => ({ t: c.t, thumb: c.thumb, cut: c as Cut | null }))];
+    const beats = marks.map((m, j) => ({ start: m.t, end: j + 1 < marks.length ? marks[j + 1].t : end, thumb: m.thumb, cut: m.cut }));
+    return { n: i + 1, start: s.t, end, length: end - s.t, thumb: s.thumb, cut: s.cut, beats };
   });
 }
 

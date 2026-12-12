@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { CANNOT, canCapture, stopSharing, watchElement } from './capture';
-import { type Breakdown, Clock, type Cut, CutFinder, DEFAULT_THRESHOLD, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, paceOf, saveBreakdown, shotsOf } from './cuts';
+import { type Beat, type Breakdown, Clock, type Cut, CutFinder, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, paceOf, saveBreakdown, shotsOf } from './cuts';
 import { type Player, createPlayer } from './player';
 import { linkProps } from './router';
 
@@ -25,6 +25,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [running, setRunning] = useState<{ first: string; cuts: Cut[] } | null>(null);
   const [sized, setSized] = useState(true);
+  const [changeThreshold, setChangeThreshold] = useState(DEFAULT_CHANGE);
 
   const mount = useRef<HTMLDivElement>(null);
   const player = useRef<Player | null>(null);
@@ -35,7 +36,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const onEnded = useRef<() => void>(() => {});
   const stop = useRef<(complete: boolean) => void>(() => {});
 
-  useEffect(() => { setSaved(undefined); void loadBreakdown(sceneId).then((b) => { setSaved(b ?? null); if (b) setThreshold(b.threshold); }); }, [sceneId]);
+  useEffect(() => { setSaved(undefined); void loadBreakdown(sceneId).then((b) => { setSaved(b ?? null); if (b) { setThreshold(b.threshold); setChangeThreshold(b.changeThreshold ?? DEFAULT_CHANGE); } }); }, [sceneId]);
   useEffect(() => () => { stop.current = () => {}; stopSharing(); }, []);
 
   useEffect(() => {
@@ -128,7 +129,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
       done = true;
       const b: Breakdown = {
         sceneId, videoId: videoId.current, duration: complete && live.current.duration ? live.current.duration : live.current.time,
-        first: first || cuts[0]?.thumb || '', cuts, threshold, complete, madeAt: Date.now(),
+        first: first || cuts[0]?.thumb || '', cuts, threshold, changeThreshold, complete, madeAt: Date.now(),
       };
       stopSharing();
       setRunning(null); setSaved(b);
@@ -145,17 +146,21 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   };
 
   const data = running ? { duration: Math.max(time, 0.1), first: running.first, cuts: running.cuts } : saved ?? null;
-  const shots = useMemo(() => (data ? shotsOf(data, threshold) : []), [data?.cuts, data?.first, data?.duration, threshold]);
+  const shots = useMemo(() => (data ? shotsOf(data, threshold, changeThreshold) : []), [data?.cuts, data?.first, data?.duration, threshold, changeThreshold]);
   const pace = paceOf(shots);
   const current = [...shots].reverse().find((s) => s.start <= time + 0.02) ?? shots[0];
+  const beat = current && ([...current.beats].reverse().find((x) => x.start <= time + 0.02) ?? current.beats[0]);
+  const changes = shots.reduce((n, x) => n + x.beats.length - 1, 0);
 
-  const setSensitivity = (v: number) => { setThreshold(v); if (saved) { const b = { ...saved, threshold: v }; setSaved(b); void saveBreakdown(b); } };
-  const join = (shot: Shot) => {
-    if (!saved || !shot.cut) return;
-    const b = { ...saved, cuts: saved.cuts.filter((c) => c !== shot.cut) };
-    setSaved(b); void saveBreakdown(b);
+  const keep = (b: Breakdown) => { setSaved(b); void saveBreakdown(b); };
+  const setSensitivity = (v: number) => { setThreshold(v); if (saved) keep({ ...saved, threshold: v }); };
+  const setChanges = (v: number) => { setChangeThreshold(v); if (saved) keep({ ...saved, changeThreshold: v }); };
+  /** Corrections by hand: a cut that is really the same shot, a change that is really a cut, or a still that is not wanted. */
+  const mark = (cut: Cut, as: 'cut' | 'change' | 'gone') => {
+    if (!saved) return;
+    keep({ ...saved, cuts: saved.cuts.flatMap((c) => (c !== cut ? [c] : as === 'gone' ? [] : [{ ...c, kind: as, pinned: true }])) });
   };
-  const clear = () => { void deleteBreakdown(sceneId); setSaved(null); setThreshold(DEFAULT_THRESHOLD); };
+  const clear = () => { void deleteBreakdown(sceneId); setSaved(null); setThreshold(DEFAULT_THRESHOLD); setChangeThreshold(DEFAULT_CHANGE); };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -181,7 +186,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
       <div className="cuts-stage">
         <div className="cuts-frame" ref={mount} />
         <div className="cuts-frame cuts-still">
-          {current?.thumb ? <img src={current.thumb} alt={`Shot ${current.n}`} /> : <p className="dim">The still for each shot shows here, in step with the scene.</p>}
+          {beat?.thumb ? <img src={beat.thumb} alt={`Shot ${current.n}`} /> : <p className="dim">The still for each shot shows here, in step with the scene.</p>}
           {current && shots.length > 0 && (
             <>
               <span className="cuts-tag mono">Shot {current.n} of {shots.length} · {secs(current.length)}</span>
@@ -197,13 +202,16 @@ export function Cuts({ sceneId }: { sceneId: string }) {
         <span className="mono">{stamp(time)} / {stamp(duration)}</span>
         {running ? (
           <>
-            <span role="status">Watching the scene: {running.cuts.length} cuts so far. Keep this tab in front and the mouse off the picture.</span>
+            <span role="status">Watching the scene: {shots.length} shots so far. Keep this tab in front and the mouse off the picture.</span>
             <button type="button" onClick={() => stop.current(false)}>Stop here</button>
           </>
         ) : saved ? (
           <>
-            <label className="cuts-knob">Sensitivity
+            <label className="cuts-knob">Cuts
               <input type="range" min={WEAKEST} max={STRONGEST} step={0.01} value={WEAKEST + STRONGEST - threshold} onChange={(e) => setSensitivity(WEAKEST + STRONGEST - Number(e.target.value))} />
+            </label>
+            <label className="cuts-knob" title="Stills for big changes inside one shot. All the way left turns them off.">Changes within a shot
+              <input type="range" min={WEAKEST_CHANGE} max={STRONGEST + 0.01} step={0.01} value={WEAKEST_CHANGE + STRONGEST + 0.01 - changeThreshold} onChange={(e) => setChanges(WEAKEST_CHANGE + STRONGEST + 0.01 - Number(e.target.value))} />
             </label>
             <button type="button" onClick={() => void detect()}>Find the cuts again</button>
             <button type="button" onClick={clear}>Clear</button>
@@ -231,21 +239,33 @@ export function Cuts({ sceneId }: { sceneId: string }) {
             <div><dt>Shortest</dt><dd>{secs(pace.shortest)}</dd></div>
             <div><dt>Longest</dt><dd>{secs(pace.longest)}</dd></div>
             <div><dt>Cuts a minute</dt><dd>{pace.perMinute.toFixed(1)}</dd></div>
+            <div><dt>Changes within shots</dt><dd>{changes}</dd></div>
           </dl>
           <section>
             <div className="row cuts-zoom">
               <h2>Shot by shot</h2>
               <label className="chip pick"><input type="checkbox" checked={sized} onChange={(e) => setSized(e.target.checked)} /> Wider panels for longer shots</label>
-              <span className="dim">Read it like a comic. Click a panel to play from it.</span>
+              <span className="dim">Each box is one shot. Panels joined inside a box are the same shot after a big change in the picture.</span>
             </div>
             <div className={`comic ${sized ? 'sized' : ''}`}>
               {shots.map((s) => (
-                <figure key={s.start} className={s.n === current?.n ? 'on' : ''} style={sized ? { flexGrow: Math.max(0.4, Math.min(8, s.length)), flexBasis: 110 + Math.min(8, s.length) * 55 } : undefined}>
-                  <button type="button" onClick={() => seek(s.start)} aria-label={`Go to shot ${s.n}`}>{s.thumb && <img src={s.thumb} alt="" loading="lazy" />}</button>
-                  <figcaption className="mono"><strong>{secs(s.length)}</strong></figcaption>
-                  <span className="comic-n mono">{s.n} · {stamp(s.start)}</span>
-                  {s.cut && !running && <button type="button" className="chip comic-join" title="Not a cut: join this shot to the one before" onClick={() => join(s)}>Join</button>}
-                </figure>
+                <div key={s.start} className={`comic-shot ${s.n === current?.n ? 'on' : ''}`} style={sized ? { flexGrow: Math.max(0.4, Math.min(8, s.length)), flexBasis: Math.max(110 + Math.min(8, s.length) * 55, s.beats.length * 130) } : undefined}>
+                  {s.beats.map((x: Beat, i) => (
+                    <figure key={x.start} className={x === beat ? 'on' : ''} style={sized ? { flexGrow: Math.max(0.3, x.end - x.start) } : undefined}>
+                      <button type="button" onClick={() => seek(x.start)} aria-label={i ? `Go to ${stamp(x.start)} in shot ${s.n}` : `Go to shot ${s.n}`}>{x.thumb && <img src={x.thumb} alt="" loading="lazy" />}</button>
+                      {i === 0 ? <figcaption className="mono"><strong>{secs(s.length)}</strong></figcaption> : <figcaption className="mono same" title="Same shot, a big change in the picture">+{secs(x.start - s.start)}</figcaption>}
+                      <span className="comic-n mono">{i === 0 ? `${s.n} · ` : ''}{stamp(x.start)}</span>
+                      {x.cut && !running && (
+                        <span className="comic-fix">
+                          {i === 0
+                            ? <button type="button" className="chip" title="Not a cut: this is the same shot as the one before" onClick={() => mark(x.cut!, 'change')}>Same shot</button>
+                            : <button type="button" className="chip" title="This is a cut: start a new shot here" onClick={() => mark(x.cut!, 'cut')}>Cut</button>}
+                          <button type="button" className="chip" title="Remove this still" onClick={() => mark(x.cut!, 'gone')}>Remove</button>
+                        </span>
+                      )}
+                    </figure>
+                  ))}
+                </div>
               ))}
             </div>
           </section>
@@ -347,7 +367,10 @@ function Timeline({ shots, duration, time, current, follow, onSeek }: { shots: S
           <div className="cuts-ruler" onClick={onRuler}>
             {marks.map((t) => <span key={t} className="mono" style={{ left: t * scale }}>{step < 1 ? stamp(t) : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`}</span>)}
           </div>
-          <div className="cuts-blocks"><Blocks shots={shots} scale={scale} current={current} onSeek={onSeek} /></div>
+          <div className="cuts-blocks">
+            <Blocks shots={shots} scale={scale} current={current} onSeek={onSeek} />
+            {shots.flatMap((s) => s.beats.slice(1).map((x) => <i key={x.start} className="cuts-beat" title={`Same shot, big change at ${stamp(x.start)}`} style={{ left: x.start * scale }} />))}
+          </div>
           <i className="cuts-head" style={{ left: time * scale }} />
         </div>
       </div>

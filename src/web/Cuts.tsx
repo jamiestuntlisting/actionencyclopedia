@@ -1,0 +1,352 @@
+// The edit of one scene, shot by shot: a still at every cut, how long each shot lasts, a timeline that zooms,
+// and the stills playing in step with the scene. A test page: the breakdown is kept in this browser only.
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { api } from './api';
+import { CANNOT, canCapture, stopSharing, watchElement } from './capture';
+import { type Breakdown, Clock, type Cut, CutFinder, DEFAULT_THRESHOLD, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, paceOf, saveBreakdown, shotsOf } from './cuts';
+import { type Player, createPlayer } from './player';
+import { linkProps } from './router';
+
+interface Scene { id: string; name: string; title_name: string; title_year: number | null; uploads: { platform: string; video_id: string; playable: number }[] }
+
+/** What the tab sharing shows us is a moment behind what the player says. */
+const LAG = 0.03;
+const STRONGEST = 0.4;
+const stamp = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const secs = (s: number) => `${s.toFixed(1)} s`;
+
+export function Cuts({ sceneId }: { sceneId: string }) {
+  const [scene, setScene] = useState<Scene | null>(null);
+  const [error, setError] = useState('');
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [saved, setSaved] = useState<Breakdown | null | undefined>(undefined);
+  const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
+  const [running, setRunning] = useState<{ first: string; cuts: Cut[] } | null>(null);
+
+  const mount = useRef<HTMLDivElement>(null);
+  const player = useRef<Player | null>(null);
+  const videoId = useRef('');
+  const clock = useRef(new Clock());
+  const live = useRef({ playing: false, duration: 0, time: 0 });
+  live.current.playing = playing; live.current.duration = duration;
+  const onEnded = useRef<() => void>(() => {});
+  const stop = useRef<(complete: boolean) => void>(() => {});
+
+  useEffect(() => { setSaved(undefined); void loadBreakdown(sceneId).then((b) => { setSaved(b ?? null); if (b) setThreshold(b.threshold); }); }, [sceneId]);
+  useEffect(() => () => { stop.current = () => {}; stopSharing(); }, []);
+
+  useEffect(() => {
+    let gone = false;
+    setScene(null); setError(''); setDuration(0); setPlaying(false);
+    api<{ scene: Scene }>(`/api/scenes/${sceneId}`)
+      .then(async ({ scene: s }) => {
+        if (gone) return;
+        setScene(s);
+        const upload = s.uploads.find((u) => u.playable) ?? s.uploads[0];
+        if (!upload || !mount.current) return setError('This scene has no video that can be played.');
+        videoId.current = upload.video_id;
+        const p = await createPlayer(mount.current, upload.platform, upload.video_id, {
+          onReady: (d) => { if (d) setDuration(d); },
+          onPlaying: setPlaying,
+          onTime: () => {},
+          onEnded: () => onEnded.current(),
+          onError: setError,
+        });
+        if (gone) p.destroy(); else player.current = p;
+      })
+      .catch((err) => { if (!gone) setError((err as Error).message); });
+    return () => { gone = true; player.current?.destroy(); player.current = null; };
+  }, [sceneId]);
+
+  // Follow the player closely, so the playhead and the stills move with the picture.
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      const p = player.current;
+      if (!p) return;
+      const now = performance.now();
+      clock.current.hear(p.now(), now);
+      const t = clock.current.read(now, live.current.playing);
+      live.current.time = t;
+      setTime((was) => (Math.abs(was - t) >= 0.03 ? t : was));
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const seek = useCallback((s: number) => { player.current?.seek(Math.max(0, s)); }, []);
+  const toggle = () => (live.current.playing ? player.current?.pause() : player.current?.play());
+
+  const detect = async () => {
+    const p = player.current;
+    if (!p || !mount.current) return;
+    setError('');
+    let feed: Awaited<ReturnType<typeof watchElement>>;
+    try { feed = await watchElement(mount.current, 'Finding the cuts', false); } catch (err) { return setError((err as Error).message); }
+    const small = document.createElement('canvas');
+    small.width = SIG_W; small.height = SIG_H;
+    const g = small.getContext('2d', { willReadFrequently: true })!;
+    const big = document.createElement('canvas');
+    const still = () => {
+      const a = feed.area();
+      big.width = 480; big.height = Math.round((480 * a.h) / a.w);
+      big.getContext('2d')!.drawImage(feed.video, a.x, a.y, a.w, a.h, 0, 0, big.width, big.height);
+      return big.toDataURL('image/jpeg', 0.7);
+    };
+    const finder = new CutFinder();
+    const cuts: Cut[] = [];
+    let first = '', done = false, seen = 0, since = 0;
+    // The shared picture is not on the page, so we look at it once per screen refresh; repeats of the same picture are skipped.
+    const again = () => requestAnimationFrame(look);
+    const look = () => {
+      if (done) return;
+      const t = live.current.time - LAG;
+      if (live.current.playing && t >= 0) {
+        const a = feed.area();
+        // Only the middle band is compared: the player draws its own title and controls over the top and bottom.
+        g.drawImage(feed.video, a.x, a.y + a.h * 0.15, a.w, a.h * 0.7, 0, 0, SIG_W, SIG_H);
+        const found = finder.push(grey(g.getImageData(0, 0, SIG_W, SIG_H).data), t);
+        seen = finder.seen;
+        since ||= performance.now();
+        if (seen < 3 && performance.now() - since > 5000) {
+          stopSharing(); done = true; setRunning(null); p.pause();
+          return setError('The app could not see the picture moving. Keep this tab in front, choose “This tab” when the browser asks, and try again.');
+        }
+        let changed = false;
+        if (!first && t > 0.3) { first = still(); changed = true; }
+        if (found && found.t > 0.2) { cuts.push({ ...found, thumb: still() }); changed = true; }
+        if (changed) setRunning({ first, cuts: [...cuts] });
+      }
+      again();
+    };
+    stop.current = (complete) => {
+      if (done) return;
+      done = true;
+      const b: Breakdown = {
+        sceneId, videoId: videoId.current, duration: complete && live.current.duration ? live.current.duration : live.current.time,
+        first: first || cuts[0]?.thumb || '', cuts, threshold, complete, madeAt: Date.now(),
+      };
+      stopSharing();
+      setRunning(null); setSaved(b);
+      void saveBreakdown(b);
+      p.pause(); p.seek(0);
+    };
+    onEnded.current = () => stop.current(true);
+    setRunning({ first: '', cuts: [] });
+    // Start from the top, once the player has had a moment to get there.
+    p.pause(); p.seek(0);
+    await new Promise((r) => setTimeout(r, 900));
+    p.play();
+    again();
+  };
+
+  const data = running ? { duration: Math.max(time, 0.1), first: running.first, cuts: running.cuts } : saved ?? null;
+  const shots = useMemo(() => (data ? shotsOf(data, threshold) : []), [data?.cuts, data?.first, data?.duration, threshold]);
+  const pace = paceOf(shots);
+  const current = [...shots].reverse().find((s) => s.start <= time + 0.02) ?? shots[0];
+
+  const setSensitivity = (v: number) => { setThreshold(v); if (saved) { const b = { ...saved, threshold: v }; setSaved(b); void saveBreakdown(b); } };
+  const join = (shot: Shot) => {
+    if (!saved || !shot.cut) return;
+    const b = { ...saved, cuts: saved.cuts.filter((c) => c !== shot.cut) };
+    setSaved(b); void saveBreakdown(b);
+  };
+  const clear = () => { void deleteBreakdown(sceneId); setSaved(null); setThreshold(DEFAULT_THRESHOLD); };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === ' ') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowLeft' && current) { e.preventDefault(); seek((shots[current.n - (time - current.start > 0.6 ? 1 : 2)] ?? shots[0]).start); }
+      else if (e.key === 'ArrowRight' && current && shots[current.n]) { e.preventDefault(); seek(shots[current.n].start); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  return (
+    <>
+      <section>
+        <h2>Cuts · test</h2>
+        <h1>{scene?.name ?? ' '}</h1>
+        {scene && <p className="dim">{scene.title_name}{scene.title_year ? ` (${scene.title_year})` : ''} · <a {...linkProps(`/scene/${sceneId}`)}>Open in the screening room</a></p>}
+      </section>
+
+      <div className="cuts-stage">
+        <div className="cuts-frame" ref={mount} />
+        <div className="cuts-frame cuts-still">
+          {current?.thumb ? <img src={current.thumb} alt={`Shot ${current.n}`} /> : <p className="dim">The still for each shot shows here, in step with the scene.</p>}
+          {current && shots.length > 0 && (
+            <>
+              <span className="cuts-tag mono">Shot {current.n} of {shots.length} · {secs(current.length)}</span>
+              <i className="cuts-progress" style={{ width: `${Math.max(0, Math.min(100, ((time - current.start) / (current.length || 1)) * 100))}%` }} />
+            </>
+          )}
+        </div>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="row">
+        <button type="button" onClick={toggle} disabled={!!running}>{playing ? 'Pause' : 'Play'}</button>
+        <span className="mono">{stamp(time)} / {stamp(duration)}</span>
+        {running ? (
+          <>
+            <span role="status">Watching the scene: {running.cuts.length} cuts so far. Keep this tab in front and the mouse off the picture.</span>
+            <button type="button" onClick={() => stop.current(false)}>Stop here</button>
+          </>
+        ) : saved ? (
+          <>
+            <label className="cuts-knob">Sensitivity
+              <input type="range" min={WEAKEST} max={STRONGEST} step={0.01} value={WEAKEST + STRONGEST - threshold} onChange={(e) => setSensitivity(WEAKEST + STRONGEST - Number(e.target.value))} />
+            </label>
+            <button type="button" onClick={() => void detect()}>Find the cuts again</button>
+            <button type="button" onClick={clear}>Clear</button>
+          </>
+        ) : saved === null && (
+          <button type="button" className="primary" onClick={() => void detect()} disabled={!duration && !player.current}>Find the cuts</button>
+        )}
+      </div>
+
+      {saved === null && !running && (
+        <p className="dim">
+          {canCapture()
+            ? 'Press “Find the cuts” and choose “This tab” when the browser asks. The scene then plays through once from the start while the app watches for every cut. Nothing is downloaded, and the result is kept in this browser.'
+            : CANNOT.replace('Screenshots can be taken', 'Cuts can be found')}
+        </p>
+      )}
+      {saved && !saved.complete && !running && <p className="dim">This run was stopped at {stamp(saved.duration)}, so the breakdown covers the scene up to there.</p>}
+
+      {pace && data && shots.length > 0 && (
+        <>
+          <dl className="cuts-pace">
+            <div><dt>Shots</dt><dd>{pace.shots}</dd></div>
+            <div><dt>Average shot</dt><dd>{secs(pace.average)}</dd></div>
+            <div><dt>Middle shot</dt><dd>{secs(pace.median)}</dd></div>
+            <div><dt>Shortest</dt><dd>{secs(pace.shortest)}</dd></div>
+            <div><dt>Longest</dt><dd>{secs(pace.longest)}</dd></div>
+            <div><dt>Cuts a minute</dt><dd>{pace.perMinute.toFixed(1)}</dd></div>
+          </dl>
+          <Timeline shots={shots} duration={data.duration} time={time} current={current?.n ?? 0} follow={playing} onSeek={seek} />
+          <section>
+            <h2>Every shot</h2>
+            <div className="cuts-grid">
+              {shots.map((s) => (
+                <figure key={s.start} className={s.n === current?.n ? 'on' : ''}>
+                  <button type="button" className="thumb" onClick={() => seek(s.start)} aria-label={`Go to shot ${s.n}`}>{s.thumb && <img src={s.thumb} alt="" loading="lazy" />}</button>
+                  <figcaption>
+                    <span className="mono"><strong>{secs(s.length)}</strong> <span className="dim">· {s.n} · {stamp(s.start)}</span></span>
+                    {s.cut && !running && <button type="button" className="chip" title="Not a cut: join this shot to the one before" onClick={() => join(s)}>Join</button>}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+const WIDEST = 240;
+
+const Blocks = memo(function Blocks({ shots, scale, current, onSeek }: { shots: Shot[]; scale: number; current: number; onSeek(s: number): void }) {
+  return (
+    <>
+      {shots.map((s) => {
+        const w = s.length * scale;
+        return (
+          <button key={s.start} type="button" className={`cuts-block ${s.n % 2 ? '' : 'even'} ${s.n === current ? 'on' : ''}`} title={`Shot ${s.n} · ${secs(s.length)} · starts ${stamp(s.start)}`}
+            style={{ left: s.start * scale, width: Math.max(1, w - 1), backgroundImage: w >= 28 && s.thumb ? `url(${s.thumb})` : undefined }} onClick={() => onSeek(s.start)}>
+            {w >= 44 && <span className="mono">{s.length.toFixed(1)}</span>}
+          </button>
+        );
+      })}
+    </>
+  );
+});
+
+function Timeline({ shots, duration, time, current, follow, onSeek }: { shots: Shot[]; duration: number; time: number; current: number; follow: boolean; onSeek(s: number): void }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  // 0 is "fit the whole scene"; 1 is as far in as it goes.
+  const [zoom, setZoom] = useState(0);
+  const anchor = useRef<{ t: number; x: number } | null>(null);
+  useEffect(() => {
+    const el = wrap.current!;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el); setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const fit = width && duration ? width / duration : 1;
+  const most = Math.max(WIDEST, fit * 4);
+  const scale = fit * (most / fit) ** zoom;
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+
+  // Zooming keeps the moment under the pointer (or the playhead) where it was.
+  const zoomTo = (z: number, x?: number) => {
+    const el = wrap.current!;
+    const at = x ?? Math.max(0, Math.min(el.clientWidth, time * scale - el.scrollLeft));
+    anchor.current = { t: (el.scrollLeft + at) / scale, x: at };
+    setZoom(Math.max(0, Math.min(1, z)));
+  };
+  useLayoutEffect(() => {
+    if (anchor.current && wrap.current) wrap.current.scrollLeft = anchor.current.t * scale - anchor.current.x;
+    anchor.current = null;
+  }, [scale]);
+  const zoomRef = useRef(zoomTo);
+  zoomRef.current = zoomTo;
+  const zoomNow = useRef(zoom);
+  zoomNow.current = zoom;
+  useEffect(() => {
+    const el = wrap.current!;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomRef.current(zoomNow.current - e.deltaY * 0.004, e.clientX - el.getBoundingClientRect().left);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // While playing, keep the playhead in view.
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || !follow) return;
+    const x = time * scale;
+    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 24) el.scrollLeft = x - el.clientWidth * 0.15;
+  }, [time, scale, follow]);
+
+  const step = STEPS.find((s) => s * scale >= 64) ?? 600;
+  const marks: number[] = [];
+  for (let t = 0; t <= duration; t += step) marks.push(t);
+  const onRuler = (e: React.MouseEvent<HTMLDivElement>) => onSeek((e.clientX - e.currentTarget.getBoundingClientRect().left) / scale);
+
+  return (
+    <section className="cuts-timeline">
+      <div className="row cuts-zoom">
+        <h2>Timeline</h2>
+        <button type="button" onClick={() => zoomTo(zoom - 0.15)} aria-label="Zoom out">−</button>
+        <input type="range" min={0} max={1} step={0.01} value={zoom} onChange={(e) => zoomTo(Number(e.target.value))} aria-label="Zoom" />
+        <button type="button" onClick={() => zoomTo(zoom + 0.15)} aria-label="Zoom in">+</button>
+        <button type="button" onClick={() => zoomTo(0)}>Whole scene</button>
+        <span className="dim">Click a shot to play from it. Ctrl + scroll also zooms.</span>
+      </div>
+      <div className="cuts-scroll" ref={wrap}>
+        <div className="cuts-line" style={{ width: Math.max(width, duration * scale) }}>
+          <div className="cuts-ruler" onClick={onRuler}>
+            {marks.map((t) => <span key={t} className="mono" style={{ left: t * scale }}>{step < 1 ? stamp(t) : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`}</span>)}
+          </div>
+          <div className="cuts-blocks"><Blocks shots={shots} scale={scale} current={current} onSeek={onSeek} /></div>
+          <i className="cuts-head" style={{ left: time * scale }} />
+        </div>
+      </div>
+    </section>
+  );
+}

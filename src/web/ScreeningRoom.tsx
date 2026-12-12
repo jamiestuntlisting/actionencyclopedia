@@ -230,6 +230,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
               </span>
             ))}
             {room?.violence != null && <span className="chip">Violence {room.violence}</span>}
+            <a className="chip" {...linkProps(`/cuts/${sceneId}`)}>Cuts (test)</a>
             <a className="chip" {...linkProps(back)}>{listId ? 'Back to the list' : 'Back to browse'}</a>
           </div>
         </header>

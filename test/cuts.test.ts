@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { Clock, CutFinder, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, shotsOf } from '../src/web/cuts';
+
+/** A small grey picture: a bright bar on a flat background, with a little grain. */
+function picture(background: number, bar: number, seed = 0): Uint8Array {
+  const p = new Uint8Array(SIG_W * SIG_H);
+  for (let i = 0; i < p.length; i++) {
+    const x = i % SIG_W;
+    p[i] = Math.max(0, Math.min(255, (x >= bar && x < bar + 6 ? 220 : background) + ((i * 7 + seed * 13) % 5) - 2));
+  }
+  return p;
+}
+
+describe('finding cuts', () => {
+  it('scores a new picture far above movement within a shot', () => {
+    expect(difference(picture(40, 5), picture(40, 5, 1))).toBeLessThan(0.02);
+    expect(difference(picture(40, 5), picture(40, 7))).toBeLessThan(difference(picture(40, 5), picture(150, 20)) / 2);
+    expect(difference(picture(40, 5), picture(150, 20))).toBeGreaterThan(DEFAULT_THRESHOLD);
+  });
+
+  it('reports each hard cut once, at its own time, and ignores movement and flashes', () => {
+    const finder = new CutFinder();
+    const found: number[] = [];
+    for (let f = 0; f < 150; f++) {
+      const t = f / 30;
+      // Shots change at 1.5 s and 3 s. The bar drifts all the time. One white flash frame at 2 s.
+      const shot = t < 1.5 ? 40 : t < 3 ? 150 : 90;
+      const frame = f === 60 ? picture(250, 0) : picture(shot, Math.abs(((f >> 1) % 40) - 20), f);
+      const hit = finder.push(frame, t);
+      if (hit && hit.score >= DEFAULT_THRESHOLD) found.push(Number(hit.t.toFixed(2)));
+    }
+    expect(found).toEqual([1.5, 3]);
+  });
+
+  it('finds both cuts around a short shot that does not move', () => {
+    const finder = new CutFinder();
+    const found: number[] = [];
+    // Looked at 60 times a second, as the page does: a still card from 1 s to 1.5 s between two moving shots.
+    for (let f = 0; f < 180; f++) {
+      const t = f / 60;
+      const hit = finder.push(t < 1 ? picture(40, f % 20 < 10 ? 4 : 5, f) : t < 1.5 ? picture(200, 3) : picture(90, f % 20 < 10 ? 14 : 15, f), t);
+      if (hit && hit.score >= DEFAULT_THRESHOLD) found.push(Number(hit.t.toFixed(2)));
+    }
+    expect(found).toEqual([1, 1.5]);
+  });
+
+  it('turns cuts into shots with lengths, and the threshold decides which cuts count', () => {
+    const b = { duration: 10, first: 'a', cuts: [{ t: 4.5, score: 0.3, thumb: 'c' }, { t: 1.5, score: 0.3, thumb: 'b' }, { t: 6, score: 0.06, thumb: 'x' }] };
+    expect(shotsOf(b, 0.1).map((s) => [s.n, s.start, s.length, s.thumb])).toEqual([[1, 0, 1.5, 'a'], [2, 1.5, 3, 'b'], [3, 4.5, 5.5, 'c']]);
+    expect(shotsOf(b, 0.05)).toHaveLength(4);
+    const pace = paceOf(shotsOf(b, 0.1))!;
+    expect(pace.shots).toBe(3);
+    expect(pace.average).toBeCloseTo(10 / 3);
+    expect(pace.median).toBe(3);
+    expect(pace.perMinute).toBe(12);
+    expect(paceOf([])).toBeNull();
+  });
+
+  it('fills in the time between the player’s reports, but only while playing', () => {
+    const c = new Clock();
+    c.hear(10, 1000); c.hear(10, 1100);
+    expect(c.read(1000, true)).toBe(10);
+    expect(c.read(1200, true)).toBeCloseTo(10.2);
+    expect(c.read(1200, false)).toBe(10);
+    expect(c.read(8000, true)).toBe(10);
+    expect(c.read(9000, true)).toBe(10.5);
+    // Starting to play again does not jump ahead by the time spent paused.
+    expect(c.read(9500, false)).toBe(10);
+    expect(c.read(9600, true)).toBe(10);
+  });
+});

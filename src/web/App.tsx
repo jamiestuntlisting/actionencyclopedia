@@ -4,6 +4,7 @@ import { ListPage, MyLists } from './Lists';
 import { MyShots } from './Shots';
 import { AddVideo, Channels, Review } from './Review';
 import { ScreeningRoom } from './ScreeningRoom';
+import { Cuts } from './Cuts';
 import { Team } from './Team';
 import { linkProps, navigate, usePath } from './router';
 import { type Me, ROLE_NAMES, type Role, TIER_NAMES, type Tag, type UserRow, api } from './api';
@@ -19,12 +20,13 @@ export function App() {
 
   const scene = path.match(/^\/scene\/([\w-]+)$/);
   if (scene) return <ScreeningRoom sceneId={scene[1]} />;
+  const cuts = path.match(/^\/cuts\/([\w-]+)$/);
   if (me === undefined) return <main className="page"><p className="dim">Loading…</p></main>;
   if (path === '/signin' && !me) return <SignIn />;
 
   const signOut = async () => { await api('/api/auth/logout', {}); setMe(null); navigate('/'); };
   return (
-    <main className={`page ${path === '/' ? 'wide-page' : ''}`}>
+    <main className={`page ${path === '/' || cuts ? 'wide-page' : ''}`}>
       <header className="bar">
         <h1><a className="brand" {...linkProps('/')}>Action Encyclopedia</a></h1>
         <nav className="who">
@@ -44,7 +46,8 @@ export function App() {
           ) : <a className="button" {...linkProps('/signin')}>Sign in</a>}
         </nav>
       </header>
-      {path === '/team' && isTeam ? <><Team /><Vocabulary /></>
+      {cuts ? <Cuts sceneId={cuts[1]} />
+        : path === '/team' && isTeam ? <><Team /><Vocabulary /></>
         : path === '/review' && isTeam ? <Review />
         : path === '/add' && me ? <AddVideo />
         : path === '/lists' && me ? <MyLists />

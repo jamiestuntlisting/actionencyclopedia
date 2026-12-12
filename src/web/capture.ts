@@ -38,42 +38,51 @@ async function start(): Promise<void> {
 }
 
 /**
- * Returns a JPEG of the element as it is on screen now. The first call shows the browser's "share this tab" prompt.
+ * The live picture of this tab, and where in it the element is. The first call shows the browser's "share this tab" prompt.
+ * With crop off the browser keeps sending the whole tab and the element is found by its place on the page.
  * Throws with a message to show the person when it cannot.
  */
-export async function captureElement(el: Element): Promise<Blob> {
+export async function watchElement(el: Element, what = 'Screenshots', crop = true): Promise<{ video: HTMLVideoElement; area(): { x: number; y: number; w: number; h: number } }> {
   if (!canCapture()) throw new Error(CANNOT);
   if (!isSharing()) {
-    try { await start(); } catch { throw new Error('Screenshots need permission to see this tab. Press S again and choose “This tab”.'); }
+    try { await start(); } catch { throw new Error(`${what} need permission to see this tab. Try again and choose “This tab”.`); }
   }
   const track = stream!.getVideoTracks()[0] as MediaStreamTrack & { cropTo(target: unknown): Promise<void> };
-  if (croppedTo !== el) {
+  if (!crop && croppedTo) { stopSharing(); return watchElement(el, what, crop); }
+  if (crop && croppedTo !== el) {
     try {
       // This only succeeds when the tab being shared is this one, which is also our check that the right tab was chosen.
       await track.cropTo(await window.CropTarget!.fromElement(el));
       croppedTo = el;
     } catch {
       stopSharing();
-      throw new Error('That was a different tab or window. Press S again and choose “This tab”.');
+      throw new Error('That was a different tab or window. Try again and choose “This tab”.');
     }
     // Wait for the cropped picture to arrive: its shape changes from the tab's to the player's.
     const was = video!.videoWidth / (video!.videoHeight || 1);
     for (let i = 0; i < 20 && Math.abs(video!.videoWidth / (video!.videoHeight || 1) - was) < 0.01; i++) await new Promise((r) => setTimeout(r, 100));
   }
   const v = video!;
-  if (!v.videoWidth) throw new Error('The picture was not ready. Press S again.');
-  const box = el.getBoundingClientRect();
+  if (!v.videoWidth) throw new Error('The picture was not ready. Try again.');
+  return {
+    video: v,
+    area() {
+      const box = el.getBoundingClientRect();
+      if (crop && Math.abs(v.videoWidth / v.videoHeight - box.width / box.height) < 0.02) return { x: 0, y: 0, w: v.videoWidth, h: v.videoHeight };
+      // The browser is still sending the whole tab, so cut the player out of it by its position on the page.
+      const scale = v.videoWidth / window.innerWidth;
+      return { x: box.left * scale, y: box.top * scale, w: box.width * scale, h: box.height * scale };
+    },
+  };
+}
+
+/** Returns a JPEG of the element as it is on screen now. */
+export async function captureElement(el: Element): Promise<Blob> {
+  const feed = await watchElement(el);
+  const a = feed.area();
   const canvas = document.createElement('canvas');
-  const cropped = Math.abs(v.videoWidth / v.videoHeight - box.width / box.height) < 0.02;
-  if (cropped) {
-    canvas.width = v.videoWidth; canvas.height = v.videoHeight;
-    canvas.getContext('2d')!.drawImage(v, 0, 0);
-  } else {
-    // The browser is still sending the whole tab, so cut the player out of it by its position on the page.
-    const scale = v.videoWidth / window.innerWidth;
-    canvas.width = Math.round(box.width * scale); canvas.height = Math.round(box.height * scale);
-    canvas.getContext('2d')!.drawImage(v, box.left * scale, box.top * scale, box.width * scale, box.height * scale, 0, 0, canvas.width, canvas.height);
-  }
+  canvas.width = Math.round(a.w); canvas.height = Math.round(a.h);
+  canvas.getContext('2d')!.drawImage(feed.video, a.x, a.y, a.w, a.h, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.92));
   if (!blob) throw new Error('The screenshot could not be made. Press S again.');
   return blob;

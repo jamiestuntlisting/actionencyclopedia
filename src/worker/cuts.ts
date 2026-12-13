@@ -46,8 +46,10 @@ cuts.get('/scenes/:id/cuts', async (c) => {
   if (!(await visible(c, id))) return c.json({ error: 'No such scene.' }, 404);
   const object = await c.env.SHOTS.get(key(id));
   const can_save = hasRole(c.get('user'), 'super_user');
-  if (!object) return c.json({ breakdown: null, can_save });
-  return c.json({ breakdown: await object.json(), can_save }, 200, { 'cache-control': 'no-store' });
+  // Whether the words can be written automatically here: only once the site has its key.
+  const can_write = can_save && !!c.env.ANTHROPIC_API_KEY;
+  if (!object) return c.json({ breakdown: null, can_save, can_write });
+  return c.json({ breakdown: await object.json(), can_save, can_write }, 200, { 'cache-control': 'no-store' });
 });
 
 cuts.put('/scenes/:id/cuts', requireRole('super_user'), async (c) => {

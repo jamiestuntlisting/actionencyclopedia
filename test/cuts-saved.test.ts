@@ -21,7 +21,7 @@ describe('saved breakdowns', () => {
   afterEach(() => ctx.dispose());
 
   it('lets trusted people save a breakdown that everyone can then see', async () => {
-    expect(await json(client(ctx.env).call(`/api/scenes/${scene}/cuts`))).toEqual({ breakdown: null, can_save: false });
+    expect(await json(client(ctx.env).call(`/api/scenes/${scene}/cuts`))).toEqual({ breakdown: null, can_save: false, can_write: false });
     expect(await json(client(ctx.env).call('/api/cuts'))).toEqual({ scenes: {} });
     expect((await put(client(ctx.env), scene, good)).status).toBe(401);
     expect((await put(fan, scene, good)).status).toBe(403);

@@ -55,6 +55,11 @@ describe('words for a breakdown', () => {
     expect(seen.breakdown.cuts[1].text).toBe('Men fight');
     expect(await json(fan.call('/api/cuts'))).toEqual({ scenes: { [scene]: 3 } });
 
+    // The written words can be changed like any others: saving the breakdown with a new line keeps it.
+    const edited = { ...done.breakdown, cuts: done.breakdown.cuts.map((c: any) => (c.t === 5 ? { ...c, text: 'Men trade blows' } : c)) };
+    expect((await put(team, edited)).status).toBe(200);
+    expect((await json(fan.call(`/api/scenes/${scene}/cuts`))).breakdown.cuts[1].text).toBe('Men trade blows');
+    expect((await put(team, done.breakdown)).status).toBe(200);
     // Nothing is missing now, so nothing is asked; asking for all of them again replaces the lot.
     expect((await json(write(team))).written).toBe(0);
     expect(sent).toHaveLength(1);
@@ -65,11 +70,14 @@ describe('words for a breakdown', () => {
   it('says so plainly when it cannot', async () => {
     await setUp({});
     await put(team, good);
+    expect((await json(team.call(`/api/scenes/${scene}/cuts`))).can_write).toBe(false);
     expect((await write(team)).status).toBe(503);
     await ctx.dispose();
 
     await setUp({ ANTHROPIC_API_KEY: 'test-key' });
     await put(team, good);
+    expect((await json(team.call(`/api/scenes/${scene}/cuts`))).can_write).toBe(true);
+    expect((await json(fan.call(`/api/scenes/${scene}/cuts`))).can_write).toBe(false);
     answer(['Only one line']);
     expect((await write(team)).status).toBe(502);
     answer([], { stop_reason: 'refusal', content: [] });

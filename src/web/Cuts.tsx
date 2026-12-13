@@ -40,15 +40,16 @@ export function Cuts({ sceneId }: { sceneId: string }) {
 
   // The breakdown saved for everyone wins. Failing that, one this browser made earlier.
   const [canSave, setCanSave] = useState(false);
+  const [canWrite, setCanWrite] = useState(false);
   const [shared, setShared] = useState<'none' | 'waiting' | 'saved' | 'failed'>('none');
   useEffect(() => {
     let gone = false;
     setSaved(undefined); setShared('none');
     void (async () => {
-      const server = await api<{ breakdown: Breakdown | null; can_save: boolean }>(`/api/scenes/${sceneId}/cuts`).catch(() => null);
+      const server = await api<{ breakdown: Breakdown | null; can_save: boolean; can_write?: boolean }>(`/api/scenes/${sceneId}/cuts`).catch(() => null);
       const b = server?.breakdown ?? (await loadBreakdown(sceneId)) ?? null;
       if (gone) return;
-      setCanSave(!!server?.can_save);
+      setCanSave(!!server?.can_save); setCanWrite(!!server?.can_write);
       setSaved(b);
       setShared(server?.breakdown ? 'saved' : b ? 'waiting' : 'none');
       if (b) { setThreshold(b.threshold); setChangeThreshold(b.changeThreshold ?? DEFAULT_CHANGE); }
@@ -83,8 +84,8 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   }, [sceneId]);
   // Straight after the cuts are found and saved, the words are written without being asked.
   useEffect(() => {
-    if (shared === 'saved' && fresh.current && canSave) { fresh.current = false; void write(); }
-  }, [shared, canSave, write]);
+    if (shared === 'saved' && fresh.current && canWrite) { fresh.current = false; void write(); }
+  }, [shared, canWrite, write]);
 
   useEffect(() => {
     let gone = false;
@@ -364,11 +365,11 @@ export function Cuts({ sceneId }: { sceneId: string }) {
               <h2>In plain words</h2>
               <p className="dim">What happens at each still, in about three words: “Man rides motorcycle”. Read together they tell the scene.</p>
               {story ? <p className="cuts-story">{story}.</p> : <p className="dim">{writing === 'busy' ? 'Writing the words…' : fixable ? 'Nothing written yet. Type beside each still below.' : 'Nothing written yet.'}</p>}
-              {canSave && shared === 'saved' && (
+              {canWrite && shared === 'saved' && (
                 <p className="cuts-write">
                   <button type="button" disabled={writing === 'busy'} onClick={() => void write()}>{writing === 'busy' ? 'Writing the words…' : 'Write the missing words'}</button>
                   {story && <button type="button" disabled={writing === 'busy'} onClick={() => { if (confirm('Write every line again? This replaces the words that are there now, for everyone.')) void write(true); }}>Write them all again</button>}
-                  {typeof writing === 'object' && <span className={'error' in writing ? 'error' : 'dim'} role="status">{'error' in writing ? writing.error : writing.wrote ? `Wrote ${writing.wrote} ${writing.wrote === 1 ? 'line' : 'lines'}. Change any of them below.` : 'Every still already has words.'}</span>}
+                  {typeof writing === 'object' && <span className={'error' in writing ? 'error' : 'dim'} role="status">{'error' in writing ? writing.error : writing.wrote ? `Wrote ${writing.wrote} ${writing.wrote === 1 ? 'line' : 'lines'}. Change any of them below: click a line and type.` : 'Every still already has words.'}</span>}
                 </p>
               )}
               <ol className="cuts-words">

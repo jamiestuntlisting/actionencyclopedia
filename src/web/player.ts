@@ -11,6 +11,8 @@ export interface Player {
   play(): void;
   pause(): void;
   seek(seconds: number): void;
+  /** Where the video is right now, in seconds, without waiting for the next onTime. */
+  now(): number;
   destroy(): void;
 }
 
@@ -80,6 +82,7 @@ async function youtube(mount: HTMLElement, videoId: string, ev: PlayerEvents): P
     play: () => yt.playVideo?.(),
     pause: () => yt.pauseVideo?.(),
     seek: (s) => yt.seekTo?.(s, true),
+    now: () => yt.getCurrentTime?.() ?? 0,
     destroy: () => { clearInterval(timer); yt.destroy?.(); mount.replaceChildren(); },
   };
 }
@@ -91,13 +94,15 @@ async function vimeo(mount: HTMLElement, videoId: string, ev: PlayerEvents): Pro
   vm.on('loaded', () => vm.getDuration().then((d: number) => ev.onReady(d)).catch(() => {}));
   vm.on('play', () => ev.onPlaying(true));
   vm.on('pause', () => ev.onPlaying(false));
-  vm.on('timeupdate', (t: { seconds: number }) => ev.onTime(t.seconds));
+  let at = 0;
+  vm.on('timeupdate', (t: { seconds: number }) => { at = t.seconds; ev.onTime(t.seconds); });
   vm.on('ended', () => { ev.onPlaying(false); ev.onEnded(); });
   vm.on('error', () => ev.onError('This video could not be played.'));
   return {
     play: () => quiet(vm.play()),
     pause: () => quiet(vm.pause()),
     seek: (s) => quiet(vm.setCurrentTime(s)),
+    now: () => at,
     destroy: () => { quiet(vm.destroy()); mount.replaceChildren(); },
   };
 }

@@ -88,6 +88,9 @@ export function Browse() {
   const search = useSearch();
   const params = new URLSearchParams(search);
   const [data, setData] = useState<Result | null>(null);
+  // Scenes that have a shot-by-shot breakdown saved, with the number of shots where known.
+  const [withCuts, setWithCuts] = useState<Record<string, number | null>>({});
+  useEffect(() => { api<{ scenes: Record<string, number | null> }>('/api/cuts').then((r) => setWithCuts(r.scenes)).catch(() => {}); }, []);
   const [error, setError] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [panel, setPanel] = useState(false);
@@ -213,18 +216,21 @@ export function Browse() {
             )}
             <div className="cards">
               {data.scenes.map((s) => (
-                <a key={s.id} className="card" {...linkProps(`/scene/${s.id}${carry}`)}>
-                  <div className="thumb">
-                    {s.platform === 'youtube' && s.video_id && <img alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} src={`https://i.ytimg.com/vi/${s.video_id}/hqdefault.jpg`} />}
-                  </div>
-                  <strong>{s.name}</strong>
-                  <span className="dim">{s.title_name}{s.title_year ? ` (${s.title_year})` : ''}</span>
-                  <span className="chips">
-                    {s.primary_action && <span className="chip">{s.primary_action}</span>}
-                    {s.violence_estimate && <span className="chip">Violence {s.violence_estimate}</span>}
-                    {budgetOn && <span className="chip">{s.budget_usd == null ? 'Budget unknown' : dollars(s.budget_usd)}</span>}
-                  </span>
-                </a>
+                <div key={s.id} className="card-wrap">
+                  <a className="card" {...linkProps(`/scene/${s.id}${carry}`)}>
+                    <div className="thumb">
+                      {s.platform === 'youtube' && s.video_id && <img alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} src={`https://i.ytimg.com/vi/${s.video_id}/hqdefault.jpg`} />}
+                    </div>
+                    <strong>{s.name}</strong>
+                    <span className="dim">{s.title_name}{s.title_year ? ` (${s.title_year})` : ''}</span>
+                    <span className="chips">
+                      {s.primary_action && <span className="chip">{s.primary_action}</span>}
+                      {s.violence_estimate && <span className="chip">Violence {s.violence_estimate}</span>}
+                      {budgetOn && <span className="chip">{s.budget_usd == null ? 'Budget unknown' : dollars(s.budget_usd)}</span>}
+                    </span>
+                  </a>
+                  {s.id in withCuts && <a className="chip cuts-badge" title="See this scene shot by shot" {...linkProps(`/cuts/${s.id}`)}>Cuts{withCuts[s.id] ? ` · ${withCuts[s.id]} shots` : ''}</a>}
+                </div>
               ))}
             </div>
             {data.scenes.length < data.total && <button type="button" onClick={() => setLimit(limit + PAGE)}>Show more</button>}

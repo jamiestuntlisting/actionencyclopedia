@@ -167,3 +167,99 @@ button.shot { padding: 0; border: 1px solid var(--line); border-radius: 4px; ove
 button.shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .shots .card input { padding: 4px 8px; font-size: 13px; width: 100%; }
 .shots .thumb { display: block; }
+
+/* Cuts (test): the scene beside its stills, then the edit laid out to scale. */
+.cuts-stage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cuts-frame { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; }
+.cuts-frame iframe, .cuts-frame > video { width: 100%; height: 100%; border: 0; display: block; }
+.cuts-still { display: grid; place-items: center; border: 1px solid var(--line); }
+.cuts-still img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cuts-still p { padding: 24px; text-align: center; }
+.cuts-tag { position: absolute; left: 8px; top: 8px; background: rgba(0, 0, 0, .7); padding: 2px 8px; border-radius: 4px; font-size: 13px; }
+.cuts-progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--amber); }
+.cuts-knob { display: inline-flex; gap: 8px; align-items: center; }
+.cuts-knob input, .cuts-zoom input { padding: 0; accent-color: var(--amber); flex: 0 1 160px; }
+.cuts-zoom h2 { margin: 0 8px 0 0; }
+.cuts-zoom button { padding: 2px 10px; }
+.cuts-pace { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.cuts-pace dt { font-size: 12px; color: var(--dim); }
+.cuts-pace dd { margin: 0; font: 20px ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+/* Without this the page's grid lets the timeline grow as wide as what is inside it. */
+.cuts-timeline { min-width: 0; }
+.cuts-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); margin-top: 8px; }
+.cuts-line { position: relative; height: 118px; }
+.cuts-ruler { position: relative; height: 22px; cursor: pointer; border-bottom: 1px solid var(--line); }
+.cuts-ruler span { position: absolute; top: 3px; padding-left: 4px; font-size: 11px; color: var(--dim); border-left: 1px solid var(--line); height: 19px; }
+.cuts-blocks { position: relative; height: 96px; }
+.cuts-block { position: absolute; top: 6px; height: 84px; padding: 0; border: 0; border-radius: 2px; border-bottom: 6px solid #8a6a35; background: #3a332d center / cover no-repeat; overflow: hidden; display: flex; align-items: flex-end; justify-content: flex-start; }
+.cuts-block.even { border-bottom-color: var(--amber); background-color: #4a4139; }
+.cuts-block span { background: rgba(0, 0, 0, .7); font-size: 11px; padding: 0 4px; border-top-right-radius: 3px; }
+.cuts-block.on { outline: 2px solid var(--fg); outline-offset: -2px; }
+.cuts-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--red); pointer-events: none; }
+/* The comic: one box a shot, in reading order, on a pale page with gutters. A box holds one panel, or several
+   joined edge to edge when the picture changes a lot within the shot. */
+.comic { display: flex; flex-wrap: wrap; gap: 10px; background: #e9e2d6; padding: 10px; border-radius: 4px; margin-top: 8px; }
+.comic.sized::after { content: ""; flex: 1000 0 0; }
+.comic-shot { display: flex; gap: 2px; background: #12100e; border: 2px solid #12100e; min-width: 0; }
+.comic figure { position: relative; margin: 0; background: #000; overflow: hidden; width: 208px; height: 117px; flex: none; }
+.comic.sized figure { width: auto; height: 150px; flex: 1 1 0; min-width: 0; }
+.comic figure > button:first-child { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: #000; }
+.comic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.comic figcaption { position: absolute; left: 0; top: 0; background: #f4d35e; color: #12100e; padding: 1px 7px; font-size: 13px; border-right: 2px solid #12100e; border-bottom: 2px solid #12100e; pointer-events: none; }
+.comic figcaption.same { background: #e9e2d6; font-size: 11px; }
+.comic-n { position: absolute; left: 4px; bottom: 3px; font-size: 11px; background: rgba(0, 0, 0, .65); padding: 0 4px; border-radius: 3px; pointer-events: none; }
+.comic-fix { position: absolute; right: 4px; bottom: 4px; display: flex; gap: 4px; opacity: 0; }
+.comic-fix button { background: rgba(0, 0, 0, .8) !important; font-size: 11px; }
+.comic figure:hover .comic-fix, .comic-fix:focus-within { opacity: 1; }
+.comic-shot.on { border-color: var(--red); box-shadow: 0 0 0 2px var(--red); }
+.comic-shot.on figure:not(.on) img { opacity: .55; }
+.cuts-beat { position: absolute; top: 6px; height: 78px; width: 0; border-left: 2px dotted var(--fg); opacity: .8; pointer-events: none; }
+@media (max-width: 720px) { .cuts-stage { grid-template-columns: 1fr; } }
+.cuts-zoom .pick input { flex: none; }
+
+/* A scene card on the browse page, with a link over its picture when the scene has a saved breakdown. */
+.card-wrap { position: relative; display: grid; align-content: start; }
+.cuts-badge { position: absolute; left: 6px; top: 6px; background: #f4d35e; border-color: #12100e; color: #12100e; font-size: 12px; font-weight: 600; text-decoration: none; }
+.cuts-badge:hover { background: #fff; }
+
+/* Cuts: a two-way choice between views. */
+.cuts-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.cuts-switch button { border: 0; border-radius: 0; padding: 3px 12px; font-size: 13px; background: transparent; color: var(--dim); }
+.cuts-switch button.on { background: var(--amber); color: var(--bg); font-weight: 600; }
+/* Whole frames: every panel the film's own shape, nothing cut off. */
+.comic.full figure { width: 236px; height: auto; aspect-ratio: var(--shape, 1.778); }
+.comic.full .comic-shot { flex-wrap: wrap; max-width: 100%; }
+.comic.full img { object-fit: contain; }
+/* Timeline without pictures: only how long each shot lasts. */
+.cuts-line.plain { height: 78px; }
+.cuts-line.plain .cuts-blocks { height: 56px; }
+.cuts-line.plain .cuts-block { height: 44px; background-color: #6b5326; border-bottom-width: 0; align-items: center; justify-content: center; }
+.cuts-line.plain .cuts-block.even { background-color: var(--amber); }
+.cuts-line.plain .cuts-block span { background: transparent; color: #12100e; font-weight: 600; }
+.cuts-line.plain .cuts-block:not(.even) span { color: var(--fg); }
+.cuts-line.plain .cuts-beat { height: 38px; }
+/* Pace graph. */
+.cuts-graph { position: relative; margin-top: 8px; cursor: pointer; }
+.cuts-graph svg { display: block; }
+.cuts-graph text { fill: var(--dim); font: 11px ui-monospace, Menlo, monospace; }
+.cuts-graph .grid { stroke: var(--line); stroke-width: 1; }
+.cuts-graph .area { fill: var(--amber); opacity: .16; }
+.cuts-graph .line { fill: none; stroke: var(--amber); stroke-width: 2; stroke-linejoin: round; }
+.cuts-graph .head { stroke: var(--red); stroke-width: 2; }
+.cuts-graph .cross { stroke: var(--dim); stroke-width: 1; }
+.cuts-graph .dot { fill: var(--amber); stroke: var(--bg); stroke-width: 2; }
+.cuts-tip { position: absolute; top: 4px; display: grid; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 13px; pointer-events: none; width: 180px; }
+/* Shot lengths. */
+.cuts-bands { display: grid; gap: 6px; max-width: 640px; }
+.cuts-bands > div { display: grid; grid-template-columns: 96px 1fr 84px; gap: 10px; align-items: center; font-size: 13px; }
+.cuts-bands .bar { height: 14px; }
+.cuts-bands .bar i { display: block; height: 100%; min-width: 2px; background: var(--amber); border-radius: 0 4px 4px 0; }
+.cuts-bands > div:hover .bar i { background: var(--fg); }
+/* In plain words. */
+.cuts-story { font-size: 18px; line-height: 1.6; max-width: 70ch; margin: 10px 0 14px; }
+.cuts-words { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 720px; }
+.cuts-words li { display: grid; grid-template-columns: 96px 96px 1fr; gap: 10px; align-items: center; }
+.cuts-words .thumb { padding: 0; display: block; width: 100%; }
+.cuts-words li.on .thumb { border-color: var(--amber); }
+.cuts-words input { width: 100%; }
+.cuts-write { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }

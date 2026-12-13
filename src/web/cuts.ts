@@ -1,0 +1,281 @@
+// Finding the cuts in a scene. The app watches the player on the person's own screen (the same tab sharing the
+// screenshots use) and notes each moment the whole picture changes at once. No video is downloaded.
+// This is a test: results are kept in this browser only.
+
+/** Pictures are compared as small grey copies: big enough to tell shots apart, small enough to ignore grain. */
+export const SIG_W = 32, SIG_H = 18;
+const BINS = 16;
+
+/** How different two small grey pictures are, from 0 (the same) to 1. Mixes where the light is with how much of it there is. */
+export function difference(a: Uint8Array | Uint8ClampedArray, b: Uint8Array | Uint8ClampedArray): number {
+  let moved = 0;
+  const ha = new Float32Array(BINS), hb = new Float32Array(BINS);
+  for (let i = 0; i < a.length; i++) {
+    moved += Math.abs(a[i] - b[i]);
+    ha[a[i] >> 4]++; hb[b[i] >> 4]++;
+  }
+  let tone = 0;
+  for (let i = 0; i < BINS; i++) tone += Math.abs(ha[i] - hb[i]);
+  return 0.6 * (moved / a.length / 255) + 0.4 * (tone / a.length / 2);
+}
+
+/** The grey copy of a picture's RGBA pixels. */
+export function grey(rgba: Uint8ClampedArray): Uint8Array {
+  const out = new Uint8Array(rgba.length / 4);
+  for (let i = 0; i < out.length; i++) out[i] = (rgba[i * 4] * 77 + rgba[i * 4 + 1] * 150 + rgba[i * 4 + 2] * 29) >> 8;
+  return out;
+}
+
+/** Anything weaker than this is never a cut. The slider on the page chooses a threshold above it afterwards. */
+export const WEAKEST = 0.04;
+export const DEFAULT_THRESHOLD = 0.1;
+const LOOK = 3;
+
+/** A big change inside one shot (people walk in, the camera swings round) is measured against the last still taken. */
+export const WEAKEST_CHANGE = 0.07;
+export const DEFAULT_CHANGE = 0.12;
+/** Stills inside one shot are at least this far apart, in seconds. */
+const APART = 0.75;
+/** A change is over when the picture has not moved further for this long, or has been changing for the longest wait. */
+const SETTLED = 0.4, LONGEST_WAIT = 2;
+
+export type Kind = 'cut' | 'change';
+export interface Found { t: number; score: number; kind: Kind }
+
+/**
+ * Fed one picture after another, reports cuts a few pictures late (it needs to see what follows).
+ * A cut is one sudden change standing alone. Fast movement changes every picture a little, and a muzzle flash
+ * changes two in a row (on, then off), so neither stands alone.
+ * Between cuts it also reports when the picture has drifted a long way from the last still: the same shot, but a new sight.
+ */
+export class CutFinder {
+  private last: Uint8Array | null = null;
+  private recent: { t: number; score: number }[] = [];
+  private lastT = 0;
+  /** The picture the last still was taken from, and when. */
+  private still: Uint8Array | null = null;
+  private stillT = 0;
+  /** A change under way: when it began, and the furthest the picture has got from the last still. */
+  private rising: { since: number; peak: number; peakT: number } | null = null;
+  /** How many different pictures have been seen. */
+  seen = 0;
+
+  push(picture: Uint8Array, t: number): Found | null {
+    const score = this.last ? difference(this.last, picture) : 0;
+    // Exactly the same picture again, straight away, means we looked twice before the screen changed.
+    if (this.last && score === 0 && t - this.lastT < 0.03) return null;
+    this.lastT = t;
+    this.last = picture;
+    this.seen++;
+    if (!this.still) { this.still = picture; this.stillT = t; }
+    this.recent.push({ t, score });
+    if (this.recent.length > LOOK * 2 + 1) this.recent.shift();
+
+    if (this.recent.length === LOOK * 2 + 1) {
+      const mid = this.recent[LOOK];
+      let next = 0;
+      for (let i = 0; i < this.recent.length; i++) if (i !== LOOK) next = Math.max(next, this.recent[i].score);
+      if (mid.score >= WEAKEST && mid.score >= next * 2) {
+        // A new shot: its first still is taken now, so later changes are measured from here.
+        this.still = picture; this.stillT = mid.t; this.rising = null;
+        return { t: mid.t, score: mid.score, kind: 'cut' };
+      }
+    }
+    if (t - this.stillT < APART) return null;
+    const drift = difference(this.still, picture);
+    if (drift < WEAKEST_CHANGE) { this.rising = null; return null; }
+    // The picture is on its way somewhere new. Wait until it has stopped changing, so the still shows where it ended up.
+    if (!this.rising) this.rising = { since: t, peak: drift, peakT: t };
+    else if (drift > this.rising.peak * 1.03) { this.rising.peak = drift; this.rising.peakT = t; }
+    if (t - this.rising.peakT >= SETTLED || t - this.rising.since >= LONGEST_WAIT) {
+      const score = this.rising.peak;
+      this.rising = null; this.still = picture; this.stillT = t;
+      return { t, score, kind: 'change' };
+    }
+    return null;
+  }
+}
+
+export interface Cut { t: number; score: number; thumb: string; kind?: Kind; /** Set by hand, so the sliders leave it alone. */ pinned?: boolean; /** What happens from here, in a few plain words. */ text?: string }
+export interface Breakdown {
+  sceneId: string; videoId: string; duration: number;
+  /** The opening picture, for the first shot. */
+  first: string;
+  /** What happens in the opening picture, in a few plain words. */
+  firstText?: string;
+  cuts: Cut[];
+  threshold: number;
+  changeThreshold?: number;
+  /** Where the film's picture was within the player, when black bars were trimmed off the stills. */
+  frame?: Frame | null;
+  /** False when the run was stopped before the end. */
+  complete: boolean;
+  madeAt: number;
+}
+/** One still within a shot. The first is where the shot starts; any others are big changes inside it. */
+export interface Beat { start: number; end: number; thumb: string; cut: Cut | null; text: string }
+export interface Shot { n: number; start: number; end: number; length: number; thumb: string; cut: Cut | null; beats: Beat[] }
+
+/** The shots between the cuts that are at least as strong as the threshold, each with the stills taken inside it. */
+export function shotsOf(b: Pick<Breakdown, 'duration' | 'first' | 'cuts' | 'firstText'>, threshold: number, changeThreshold = DEFAULT_CHANGE): Shot[] {
+  const inside = (c: Cut) => c.t > 0 && c.t < b.duration;
+  const isCut = (c: Cut) => (c.kind ?? 'cut') === 'cut';
+  const all = b.cuts.filter(inside).sort((x, y) => x.t - y.t);
+  const cuts = all.filter((c) => isCut(c) && (c.pinned || c.score >= threshold));
+  const changes = all.filter((c) => !isCut(c) && (c.pinned || c.score >= changeThreshold));
+  const starts: { t: number; thumb: string; cut: Cut | null }[] = [{ t: 0, thumb: b.first, cut: null }, ...cuts.map((c) => ({ t: c.t, thumb: c.thumb, cut: c }))];
+  return starts.map((s, i) => {
+    const end = i + 1 < starts.length ? starts[i + 1].t : b.duration;
+    const marks = [s, ...changes.filter((c) => c.t > s.t && c.t < end).map((c) => ({ t: c.t, thumb: c.thumb, cut: c as Cut | null }))];
+    const beats = marks.map((m, j) => ({ start: m.t, end: j + 1 < marks.length ? marks[j + 1].t : end, thumb: m.thumb, cut: m.cut, text: (m.cut ? m.cut.text : b.firstText) ?? '' }));
+    return { n: i + 1, start: s.t, end, length: end - s.t, thumb: s.thumb, cut: s.cut, beats };
+  });
+}
+
+export interface Pace { shots: number; average: number; median: number; shortest: number; longest: number; perMinute: number }
+export function paceOf(shots: Shot[]): Pace | null {
+  if (!shots.length) return null;
+  const lens = shots.map((s) => s.length).sort((a, b) => a - b);
+  const total = lens.reduce((a, b) => a + b, 0);
+  const mid = lens.length >> 1;
+  return {
+    shots: shots.length, average: total / lens.length,
+    median: lens.length % 2 ? lens[mid] : (lens[mid - 1] + lens[mid]) / 2,
+    shortest: lens[0], longest: lens[lens.length - 1],
+    perMinute: total > 0 ? ((shots.length - 1) / total) * 60 : 0,
+  };
+}
+
+/**
+ * How fast the cutting is at each moment, in cuts a minute, as points along the scene for a graph.
+ * Each cut counts most at its own moment and fades to nothing a few seconds either side, so a burst of quick
+ * cuts makes a peak and a long shot makes a valley.
+ */
+export function paceCurve(shots: Shot[], duration: number, points = 160, reach = 6): { t: number; perMinute: number }[] {
+  if (duration <= 0) return [];
+  const cuts = shots.slice(1).map((s) => s.start);
+  const out = [];
+  for (let i = 0; i <= points; i++) {
+    const t = (duration * i) / points;
+    let weight = 0;
+    for (const c of cuts) weight += Math.max(0, 1 - Math.abs(t - c) / reach);
+    // Near the ends there is less scene to look at, so the same cutting would otherwise read as slower.
+    const a = Math.min(reach, t), b = Math.min(reach, duration - t);
+    const seen = a - (a * a) / (2 * reach) + b - (b * b) / (2 * reach);
+    out.push({ t, perMinute: seen > 0 ? (weight / seen) * 60 : 0 });
+  }
+  return out;
+}
+
+/** How many shots there are of each length, shortest band first. */
+export const BANDS: { label: string; under: number }[] = [
+  { label: 'Under 1 s', under: 1 }, { label: '1 to 2 s', under: 2 }, { label: '2 to 4 s', under: 4 }, { label: '4 to 8 s', under: 8 }, { label: '8 s and over', under: Infinity },
+];
+export function lengthBands(shots: Shot[]): { label: string; count: number; seconds: number }[] {
+  const out = BANDS.map((b) => ({ label: b.label, count: 0, seconds: 0 }));
+  for (const s of shots) { const i = BANDS.findIndex((b) => s.length < b.under); out[i].count++; out[i].seconds += s.length; }
+  return out;
+}
+
+/** Where the film's own picture sits inside the player, as fractions of the player's width and height. */
+export interface Frame { x: number; y: number; w: number; h: number }
+export const FRAME_W = 320, FRAME_H = 180;
+/** Black is rarely quite black once a video has been squeezed. */
+const DARK = 24;
+
+/**
+ * Works out where the black bars are, so stills can be trimmed to the film itself. Looked at through the whole run:
+ * a bar is a row or column that is nearly always black. The player's own title or a suggested-video card
+ * may sit on a bar for a few seconds, which is why "nearly always" and not "always".
+ */
+export class FrameFinder {
+  private rows = new Uint32Array(FRAME_H);
+  private cols = new Uint32Array(FRAME_W);
+  private looks = 0;
+
+  /** One look at the player, as the RGBA pixels of a FRAME_W by FRAME_H copy. */
+  add(rgba: Uint8ClampedArray) {
+    this.looks++;
+    const rowLit = new Uint8Array(FRAME_H), colLit = new Uint8Array(FRAME_W);
+    // Corners are left out of each test: that is where watermarks and player buttons live.
+    const x0 = Math.round(FRAME_W * 0.1), x1 = FRAME_W - x0, y0 = Math.round(FRAME_H * 0.1), y1 = FRAME_H - y0;
+    for (let y = 0; y < FRAME_H; y++) {
+      for (let x = 0; x < FRAME_W; x++) {
+        const i = (y * FRAME_W + x) * 4;
+        if ((rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8 <= DARK) continue;
+        if (x >= x0 && x < x1) rowLit[y] = 1;
+        if (y >= y0 && y < y1) colLit[x] = 1;
+      }
+    }
+    for (let y = 0; y < FRAME_H; y++) this.rows[y] += rowLit[y];
+    for (let x = 0; x < FRAME_W; x++) this.cols[x] += colLit[x];
+  }
+
+  /** The film's picture, or null when there are no bars to trim or too little has been seen to be sure. */
+  frame(): Frame | null {
+    if (this.looks < 12) return null;
+    const need = this.looks * 0.15;
+    const span = (lit: Uint32Array): [number, number] => {
+      let a = 0, b = lit.length - 1;
+      while (a < b && lit[a] < need) a++;
+      while (b > a && lit[b] < need) b--;
+      // The edge of a bar is soft, so step one line into the picture wherever there is a bar.
+      return [a > 0 ? a + 1 : 0, b < lit.length - 1 ? b : lit.length];
+    };
+    const [top, bottom] = span(this.rows), [left, right] = span(this.cols);
+    const f = { x: left / FRAME_W, y: top / FRAME_H, w: (right - left) / FRAME_W, h: (bottom - top) / FRAME_H };
+    // A very dark scene can look like one big bar. Do not trim to a sliver.
+    if (f.w < 0.4 || f.h < 0.3) return null;
+    return f.w > 0.985 && f.h > 0.985 ? null : f;
+  }
+}
+
+/** A still cut down to the film's picture and saved small. */
+export async function trimStill(dataUrl: string, frame: Frame | null, width = 480): Promise<string> {
+  if (!dataUrl) return dataUrl;
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const f = frame ?? { x: 0, y: 0, w: 1, h: 1 };
+  const sw = f.w * img.naturalWidth, sh = f.h * img.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(Math.min(width, sw)); canvas.height = Math.round((canvas.width * sh) / sw);
+  canvas.getContext('2d')!.drawImage(img, f.x * img.naturalWidth, f.y * img.naturalHeight, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.72);
+}
+
+/** The player only says where it is a few times a second. This fills in the moments between. */
+export class Clock {
+  private said = -1; private at = 0; private was = false;
+  hear(seconds: number, nowMs: number) { if (seconds !== this.said) { this.said = seconds; this.at = nowMs; } }
+  read(nowMs: number, playing: boolean): number {
+    if (this.said < 0) return 0;
+    // Time only starts to pass from the moment playback starts.
+    if (playing && !this.was) this.at = nowMs;
+    this.was = playing;
+    return playing ? this.said + Math.min(0.5, (nowMs - this.at) / 1000) : this.said;
+  }
+}
+
+// Kept in this browser (IndexedDB), one breakdown per scene.
+function store(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('action-encyclopedia-cuts', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('breakdowns', { keyPath: 'sceneId' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+  const db = await store();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const req = work(db.transaction('breakdowns', mode).objectStore('breakdowns'));
+      req.onsuccess = () => resolve(req.result as T);
+      req.onerror = () => reject(req.error);
+    });
+  } finally { db.close(); }
+}
+export const loadBreakdown = (sceneId: string) => run<Breakdown | undefined>('readonly', (s) => s.get(sceneId)).catch(() => undefined);
+export const saveBreakdown = (b: Breakdown) => run<unknown>('readwrite', (s) => s.put(b)).catch(() => undefined);
+export const deleteBreakdown = (sceneId: string) => run<unknown>('readwrite', (s) => s.delete(sceneId)).catch(() => undefined);

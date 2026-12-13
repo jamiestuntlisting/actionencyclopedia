@@ -230,6 +230,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
               </span>
             ))}
             {room?.violence != null && <span className="chip">Violence {room.violence}</span>}
+            <a className="chip" {...linkProps(`/cuts/${sceneId}`)}>Cuts (test)</a>
             <a className="chip" {...linkProps(back)}>{listId ? 'Back to the list' : 'Back to browse'}</a>
           </div>
         </header>
@@ -250,6 +251,7 @@ export function ScreeningRoom({ sceneId }: { sceneId: string }) {
           <button type="button" onClick={() => (room?.can.sign_in ? setNotice('Sign in to add style tags.') : setStyles(true))}>Tags <kbd>T</kbd></button>
           <button type="button" onClick={() => void snap()}>Shot <kbd>S</kbd></button>
           <button type="button" onClick={() => void quickAdd()}>List <kbd>A</kbd></button>
+          <button type="button" onClick={() => navigate(`/cuts/${sceneId}`)}>Cuts</button>
           <button type="button" onClick={next} disabled={!place?.id}>Next <kbd>N</kbd></button>
           <button type="button" onClick={() => setHelp(true)}>Keys <kbd>?</kbd></button>
         </footer>

@@ -488,7 +488,10 @@ function Timeline({ shots, duration, time, current, follow, onSeek, plain, setPl
           </div>
           <div className="cuts-blocks">
             <Blocks shots={shots} scale={scale} current={current} plain={plain} onSeek={onSeek} />
-            {shots.flatMap((s) => s.beats.slice(1).map((x) => <i key={x.start} className="cuts-beat" title={`Same shot, big change at ${stamp(x.start)}`} style={{ left: x.start * scale }} />))}
+            {/* Lengths only: just the blocks, on two rows like an editor's V1 and V2, each shot on the other row from the last. */}
+            {plain
+              ? <div className="cuts-rows" aria-hidden="true"><span>V2</span><span>V1</span></div>
+              : shots.flatMap((s) => s.beats.slice(1).map((x) => <i key={x.start} className="cuts-beat" title={`Same shot, big change at ${stamp(x.start)}`} style={{ left: x.start * scale }} />))}
           </div>
           <i className="cuts-head" style={{ left: time * scale }} />
         </div>

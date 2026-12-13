@@ -231,13 +231,16 @@ button.shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit:
 .comic.full .comic-shot { flex-wrap: wrap; max-width: 100%; }
 .comic.full img { object-fit: contain; }
 /* Timeline without pictures: only how long each shot lasts. */
-.cuts-line.plain { height: 78px; }
-.cuts-line.plain .cuts-blocks { height: 56px; }
-.cuts-line.plain .cuts-block { height: 44px; background-color: #6b5326; border-bottom-width: 0; align-items: center; justify-content: center; }
-.cuts-line.plain .cuts-block.even { background-color: var(--amber); }
+.cuts-line.plain { height: 126px; }
+/* Two rows, as on an editor's timeline: odd shots on V1 below, even shots on V2 above. */
+.cuts-line.plain .cuts-blocks { height: 104px; background: linear-gradient(var(--line), var(--line)) 0 51px / 100% 1px no-repeat; }
+.cuts-line.plain .cuts-block { top: 57px; height: 40px; background-color: #6b5326; border-bottom-width: 0; align-items: center; justify-content: center; }
+.cuts-line.plain .cuts-block.even { top: 6px; background-color: var(--amber); }
 .cuts-line.plain .cuts-block span { background: transparent; color: #12100e; font-weight: 600; }
 .cuts-line.plain .cuts-block:not(.even) span { color: var(--fg); }
-.cuts-line.plain .cuts-beat { height: 38px; }
+.cuts-rows { position: sticky; left: 0; width: 0; height: 0; z-index: 1; pointer-events: none; }
+.cuts-rows span { position: absolute; left: 4px; top: 6px; font: 10px ui-monospace, Menlo, monospace; color: var(--dim); background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; opacity: .85; }
+.cuts-rows span + span { top: 57px; }
 /* Pace graph. */
 .cuts-graph { position: relative; margin-top: 8px; cursor: pointer; }
 .cuts-graph svg { display: block; }

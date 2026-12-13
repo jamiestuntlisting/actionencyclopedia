@@ -35,6 +35,13 @@ describe('saved breakdowns', () => {
     expect(seen.breakdown.firstText).toBe('Man rides motorcycle');
     expect(seen.breakdown.cuts).toEqual([{ t: 2, score: 0.3, thumb: pic, kind: 'cut', text: 'x'.repeat(80) }, { t: 5, score: 0.2, thumb: pic, kind: 'change', pinned: true }]);
     expect(seen.breakdown.sneaky).toBeUndefined();
+    // How the camera moved rides along when it is plain numbers, four to a look, and is dropped otherwise.
+    expect(seen.breakdown.motion).toBeUndefined();
+    await put(team, scene, { ...good, motion: [0.5, 0.01, 0, 0, 0.6, 0.012, -0.001, 0] });
+    expect((await json(fan.call(`/api/scenes/${scene}/cuts`))).breakdown.motion).toEqual([0.5, 0.01, 0, 0, 0.6, 0.012, -0.001, 0]);
+    await put(team, scene, { ...good, motion: [0.5, 'x', 0, 0] });
+    expect((await json(fan.call(`/api/scenes/${scene}/cuts`))).breakdown.motion).toBeUndefined();
+    await put(team, scene, good);
     expect((await json(team.call(`/api/scenes/${scene}/cuts`))).can_save).toBe(true);
     // The browse page asks which scenes have one, and how many shots: one cut strong enough makes two shots.
     expect(await json(client(ctx.env).call('/api/cuts'))).toEqual({ scenes: { [scene]: 2 } });

@@ -9,7 +9,7 @@ describe('saved breakdowns', () => {
   const pic = 'data:image/jpeg;base64,/9j/AAAA';
   const put = (who: ReturnType<typeof client>, id: string, body: unknown) =>
     who.call(`/api/scenes/${id}/cuts`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const good = { duration: 10, first: pic, threshold: 0.1, changeThreshold: 0.12, complete: true, cuts: [{ t: 2, score: 0.3, thumb: pic }, { t: 5, score: 0.2, thumb: pic, kind: 'change', pinned: true, extra: 'x' }], sneaky: '<script>' };
+  const good = { duration: 10, first: pic, threshold: 0.1, changeThreshold: 0.12, complete: true, firstText: '  Man   rides motorcycle ', cuts: [{ t: 2, score: 0.3, thumb: pic, text: 'x'.repeat(200) }, { t: 5, score: 0.2, thumb: pic, kind: 'change', pinned: true, extra: 'x' }], sneaky: '<script>' };
 
   beforeEach(async () => {
     ctx = await makeEnv({ ADMIN_EMAILS: 'boss@example.com' });
@@ -32,7 +32,8 @@ describe('saved breakdowns', () => {
     expect(seen.can_save).toBe(false);
     expect(seen.breakdown).toMatchObject({ sceneId: scene, duration: 10, first: pic, complete: true });
     // Only the known parts are kept.
-    expect(seen.breakdown.cuts).toEqual([{ t: 2, score: 0.3, thumb: pic, kind: 'cut' }, { t: 5, score: 0.2, thumb: pic, kind: 'change', pinned: true }]);
+    expect(seen.breakdown.firstText).toBe('Man rides motorcycle');
+    expect(seen.breakdown.cuts).toEqual([{ t: 2, score: 0.3, thumb: pic, kind: 'cut', text: 'x'.repeat(80) }, { t: 5, score: 0.2, thumb: pic, kind: 'change', pinned: true }]);
     expect(seen.breakdown.sneaky).toBeUndefined();
     expect((await json(team.call(`/api/scenes/${scene}/cuts`))).can_save).toBe(true);
     // The browse page asks which scenes have one, and how many shots: one cut strong enough makes two shots.

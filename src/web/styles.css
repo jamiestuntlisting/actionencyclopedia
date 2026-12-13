@@ -221,3 +221,44 @@ button.shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit:
 .card-wrap { position: relative; display: grid; align-content: start; }
 .cuts-badge { position: absolute; left: 6px; top: 6px; background: #f4d35e; border-color: #12100e; color: #12100e; font-size: 12px; font-weight: 600; text-decoration: none; }
 .cuts-badge:hover { background: #fff; }
+
+/* Cuts: a two-way choice between views. */
+.cuts-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.cuts-switch button { border: 0; border-radius: 0; padding: 3px 12px; font-size: 13px; background: transparent; color: var(--dim); }
+.cuts-switch button.on { background: var(--amber); color: var(--bg); font-weight: 600; }
+/* Whole frames: every panel the film's own shape, nothing cut off. */
+.comic.full figure { width: 236px; height: auto; aspect-ratio: var(--shape, 1.778); }
+.comic.full .comic-shot { flex-wrap: wrap; max-width: 100%; }
+.comic.full img { object-fit: contain; }
+/* Timeline without pictures: only how long each shot lasts. */
+.cuts-line.plain { height: 78px; }
+.cuts-line.plain .cuts-blocks { height: 56px; }
+.cuts-line.plain .cuts-block { height: 44px; background-color: #6b5326; border-bottom-width: 0; align-items: center; justify-content: center; }
+.cuts-line.plain .cuts-block.even { background-color: var(--amber); }
+.cuts-line.plain .cuts-block span { background: transparent; color: #12100e; font-weight: 600; }
+.cuts-line.plain .cuts-block:not(.even) span { color: var(--fg); }
+.cuts-line.plain .cuts-beat { height: 38px; }
+/* Pace graph. */
+.cuts-graph { position: relative; margin-top: 8px; cursor: pointer; }
+.cuts-graph svg { display: block; }
+.cuts-graph text { fill: var(--dim); font: 11px ui-monospace, Menlo, monospace; }
+.cuts-graph .grid { stroke: var(--line); stroke-width: 1; }
+.cuts-graph .area { fill: var(--amber); opacity: .16; }
+.cuts-graph .line { fill: none; stroke: var(--amber); stroke-width: 2; stroke-linejoin: round; }
+.cuts-graph .head { stroke: var(--red); stroke-width: 2; }
+.cuts-graph .cross { stroke: var(--dim); stroke-width: 1; }
+.cuts-graph .dot { fill: var(--amber); stroke: var(--bg); stroke-width: 2; }
+.cuts-tip { position: absolute; top: 4px; display: grid; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 13px; pointer-events: none; width: 180px; }
+/* Shot lengths. */
+.cuts-bands { display: grid; gap: 6px; max-width: 640px; }
+.cuts-bands > div { display: grid; grid-template-columns: 96px 1fr 84px; gap: 10px; align-items: center; font-size: 13px; }
+.cuts-bands .bar { height: 14px; }
+.cuts-bands .bar i { display: block; height: 100%; min-width: 2px; background: var(--amber); border-radius: 0 4px 4px 0; }
+.cuts-bands > div:hover .bar i { background: var(--fg); }
+/* In plain words. */
+.cuts-story { font-size: 18px; line-height: 1.6; max-width: 70ch; margin: 10px 0 14px; }
+.cuts-words { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 720px; }
+.cuts-words li { display: grid; grid-template-columns: 96px 96px 1fr; gap: 10px; align-items: center; }
+.cuts-words .thumb { padding: 0; display: block; width: 100%; }
+.cuts-words li.on .thumb { border-color: var(--amber); }
+.cuts-words input { width: 100%; }

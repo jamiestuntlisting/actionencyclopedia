@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Clock, CutFinder, FRAME_H, FRAME_W, FrameFinder, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, shotsOf } from '../src/web/cuts';
+import { Clock, CutFinder, FRAME_H, FRAME_W, FrameFinder, lengthBands, paceCurve, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, shotsOf } from '../src/web/cuts';
 
 /** A small grey picture: a bright bar on a flat background, with a little grain. */
 function picture(background: number, bar: number, seed = 0): Uint8Array {
@@ -128,5 +128,28 @@ describe('finding cuts', () => {
     const brief = new FrameFinder();
     for (let i = 0; i < 5; i++) brief.add(look(20, 0, 120));
     expect(brief.frame()).toBeNull();
+  });
+
+  it('graphs the pace: quick cutting makes a peak, a long shot a valley, and steady cutting a flat line', () => {
+    const steady = { duration: 60, first: '', cuts: Array.from({ length: 29 }, (_, i) => ({ t: (i + 1) * 2, score: 1, thumb: '' })) };
+    const flat = paceCurve(shotsOf(steady, 0.1), 60);
+    // A cut every 2 seconds is 30 a minute, all the way along.
+    for (const p of flat.filter((x) => x.t > 6 && x.t < 54)) expect(p.perMinute).toBeGreaterThan(26), expect(p.perMinute).toBeLessThan(34);
+
+    // Ten quick cuts between 20 s and 25 s, nothing else.
+    const burst = { duration: 60, first: '', cuts: Array.from({ length: 10 }, (_, i) => ({ t: 20 + i * 0.5, score: 1, thumb: '' })) };
+    const curve = paceCurve(shotsOf(burst, 0.1), 60);
+    const at = (t: number) => curve.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)).perMinute;
+    expect(at(22)).toBeGreaterThan(60);
+    expect(at(45)).toBe(0);
+    expect(at(22)).toBeGreaterThan(at(17));
+
+    expect(lengthBands(shotsOf(burst, 0.1)).map((b) => b.count)).toEqual([9, 0, 0, 0, 2]);
+    expect(paceCurve([], 0)).toEqual([]);
+  });
+
+  it('carries a few plain words for each still', () => {
+    const b = { duration: 10, first: 'a', firstText: 'Bridge at night', cuts: [{ t: 4, score: 0.3, thumb: 'c', text: 'Man rides motorcycle' }, { t: 2, score: 0.2, thumb: 'b', kind: 'change' as const }] };
+    expect(shotsOf(b, 0.1).flatMap((s) => s.beats.map((x) => x.text))).toEqual(['Bridge at night', '', 'Man rides motorcycle']);
   });
 });

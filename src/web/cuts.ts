@@ -96,11 +96,13 @@ export class CutFinder {
   }
 }
 
-export interface Cut { t: number; score: number; thumb: string; kind?: Kind; /** Set by hand, so the sliders leave it alone. */ pinned?: boolean }
+export interface Cut { t: number; score: number; thumb: string; kind?: Kind; /** Set by hand, so the sliders leave it alone. */ pinned?: boolean; /** What happens from here, in a few plain words. */ text?: string }
 export interface Breakdown {
   sceneId: string; videoId: string; duration: number;
   /** The opening picture, for the first shot. */
   first: string;
+  /** What happens in the opening picture, in a few plain words. */
+  firstText?: string;
   cuts: Cut[];
   threshold: number;
   changeThreshold?: number;
@@ -111,11 +113,11 @@ export interface Breakdown {
   madeAt: number;
 }
 /** One still within a shot. The first is where the shot starts; any others are big changes inside it. */
-export interface Beat { start: number; end: number; thumb: string; cut: Cut | null }
+export interface Beat { start: number; end: number; thumb: string; cut: Cut | null; text: string }
 export interface Shot { n: number; start: number; end: number; length: number; thumb: string; cut: Cut | null; beats: Beat[] }
 
 /** The shots between the cuts that are at least as strong as the threshold, each with the stills taken inside it. */
-export function shotsOf(b: Pick<Breakdown, 'duration' | 'first' | 'cuts'>, threshold: number, changeThreshold = DEFAULT_CHANGE): Shot[] {
+export function shotsOf(b: Pick<Breakdown, 'duration' | 'first' | 'cuts' | 'firstText'>, threshold: number, changeThreshold = DEFAULT_CHANGE): Shot[] {
   const inside = (c: Cut) => c.t > 0 && c.t < b.duration;
   const isCut = (c: Cut) => (c.kind ?? 'cut') === 'cut';
   const all = b.cuts.filter(inside).sort((x, y) => x.t - y.t);
@@ -125,7 +127,7 @@ export function shotsOf(b: Pick<Breakdown, 'duration' | 'first' | 'cuts'>, thres
   return starts.map((s, i) => {
     const end = i + 1 < starts.length ? starts[i + 1].t : b.duration;
     const marks = [s, ...changes.filter((c) => c.t > s.t && c.t < end).map((c) => ({ t: c.t, thumb: c.thumb, cut: c as Cut | null }))];
-    const beats = marks.map((m, j) => ({ start: m.t, end: j + 1 < marks.length ? marks[j + 1].t : end, thumb: m.thumb, cut: m.cut }));
+    const beats = marks.map((m, j) => ({ start: m.t, end: j + 1 < marks.length ? marks[j + 1].t : end, thumb: m.thumb, cut: m.cut, text: (m.cut ? m.cut.text : b.firstText) ?? '' }));
     return { n: i + 1, start: s.t, end, length: end - s.t, thumb: s.thumb, cut: s.cut, beats };
   });
 }
@@ -142,6 +144,37 @@ export function paceOf(shots: Shot[]): Pace | null {
     shortest: lens[0], longest: lens[lens.length - 1],
     perMinute: total > 0 ? ((shots.length - 1) / total) * 60 : 0,
   };
+}
+
+/**
+ * How fast the cutting is at each moment, in cuts a minute, as points along the scene for a graph.
+ * Each cut counts most at its own moment and fades to nothing a few seconds either side, so a burst of quick
+ * cuts makes a peak and a long shot makes a valley.
+ */
+export function paceCurve(shots: Shot[], duration: number, points = 160, reach = 6): { t: number; perMinute: number }[] {
+  if (duration <= 0) return [];
+  const cuts = shots.slice(1).map((s) => s.start);
+  const out = [];
+  for (let i = 0; i <= points; i++) {
+    const t = (duration * i) / points;
+    let weight = 0;
+    for (const c of cuts) weight += Math.max(0, 1 - Math.abs(t - c) / reach);
+    // Near the ends there is less scene to look at, so the same cutting would otherwise read as slower.
+    const a = Math.min(reach, t), b = Math.min(reach, duration - t);
+    const seen = a - (a * a) / (2 * reach) + b - (b * b) / (2 * reach);
+    out.push({ t, perMinute: seen > 0 ? (weight / seen) * 60 : 0 });
+  }
+  return out;
+}
+
+/** How many shots there are of each length, shortest band first. */
+export const BANDS: { label: string; under: number }[] = [
+  { label: 'Under 1 s', under: 1 }, { label: '1 to 2 s', under: 2 }, { label: '2 to 4 s', under: 4 }, { label: '4 to 8 s', under: 8 }, { label: '8 s and over', under: Infinity },
+];
+export function lengthBands(shots: Shot[]): { label: string; count: number; seconds: number }[] {
+  const out = BANDS.map((b) => ({ label: b.label, count: 0, seconds: 0 }));
+  for (const s of shots) { const i = BANDS.findIndex((b) => s.length < b.under); out[i].count++; out[i].seconds += s.length; }
+  return out;
 }
 
 /** Where the film's own picture sits inside the player, as fractions of the player's width and height. */

@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { CANNOT, canCapture, stopSharing, watchElement } from './capture';
-import { type Beat, type Breakdown, Clock, type Cut, CutFinder, FRAME_H, FRAME_W, FrameFinder, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, paceOf, saveBreakdown, shotsOf, trimStill } from './cuts';
+import { type Beat, type Breakdown, Clock, type Cut, CutFinder, FRAME_H, FRAME_W, FrameFinder, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, lengthBands, paceCurve, paceOf, saveBreakdown, shotsOf, trimStill } from './cuts';
 import { type Player, createPlayer } from './player';
 import { linkProps } from './router';
 
@@ -24,7 +24,9 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const [saved, setSaved] = useState<Breakdown | null | undefined>(undefined);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [running, setRunning] = useState<{ first: string; cuts: Cut[] } | null>(null);
-  const [sized, setSized] = useState(true);
+  const [view, setView] = useState<'sized' | 'full'>('sized');
+  const sized = view === 'sized';
+  const [plain, setPlain] = useState(false);
   const [changeThreshold, setChangeThreshold] = useState(DEFAULT_CHANGE);
 
   const mount = useRef<HTMLDivElement>(null);
@@ -183,8 +185,8 @@ export function Cuts({ sceneId }: { sceneId: string }) {
     again();
   };
 
-  const data = running ? { duration: Math.max(time, 0.1), first: running.first, cuts: running.cuts } : saved ?? null;
-  const shots = useMemo(() => (data ? shotsOf(data, threshold, changeThreshold) : []), [data?.cuts, data?.first, data?.duration, threshold, changeThreshold]);
+  const data: Pick<Breakdown, 'duration' | 'first' | 'cuts' | 'firstText'> | null = running ? { duration: Math.max(time, 0.1), first: running.first, cuts: running.cuts } : saved ?? null;
+  const shots = useMemo(() => (data ? shotsOf(data, threshold, changeThreshold) : []), [data?.cuts, data?.first, data?.firstText, data?.duration, threshold, changeThreshold]);
   const pace = paceOf(shots);
   const current = [...shots].reverse().find((s) => s.start <= time + 0.02) ?? shots[0];
   const beat = current && ([...current.beats].reverse().find((x) => x.start <= time + 0.02) ?? current.beats[0]);
@@ -202,7 +204,16 @@ export function Cuts({ sceneId }: { sceneId: string }) {
     if (canSave && shared !== 'none' && !confirm('Remove this breakdown for everyone?')) return;
     if (canSave) void api(`/api/scenes/${sceneId}/cuts`, {}, 'DELETE').catch(() => {});
     void deleteBreakdown(sceneId); setShared('none'); setSaved(null); setThreshold(DEFAULT_THRESHOLD); setChangeThreshold(DEFAULT_CHANGE); };
+  /** A few plain words for one still. */
+  const describe = (x: Beat, text: string) => {
+    if (!saved || text === x.text) return;
+    keep(x.cut ? { ...saved, cuts: saved.cuts.map((c) => (c === x.cut ? { ...c, text } : c)) } : { ...saved, firstText: text });
+  };
   const fixable = canSave || shared !== 'saved';
+  // The film's own shape, for showing whole frames: the player is 16:9 and the stills were trimmed to the picture inside it.
+  const shape = saved?.frame ? ((saved.frame.w / saved.frame.h) * 16) / 9 : 16 / 9;
+  const beats = shots.flatMap((s) => s.beats.map((x, i) => ({ x, s, i })));
+  const story = beats.map((b) => b.x.text.trim().replace(/[.\s]+$/, '')).filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1)).join('. ');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -294,10 +305,13 @@ export function Cuts({ sceneId }: { sceneId: string }) {
           <section>
             <div className="row cuts-zoom">
               <h2>Shot by shot</h2>
-              <label className="chip pick"><input type="checkbox" checked={sized} onChange={(e) => setSized(e.target.checked)} /> Wider panels for longer shots</label>
+              <span className="cuts-switch" role="group" aria-label="How the shots are laid out">
+                <button type="button" className={sized ? 'on' : ''} aria-pressed={sized} onClick={() => setView('sized')}>Sized by length</button>
+                <button type="button" className={sized ? '' : 'on'} aria-pressed={!sized} onClick={() => setView('full')}>Whole frames</button>
+              </span>
               <span className="dim">Each box is one shot. Panels joined inside a box are the same shot after a big change in the picture.</span>
             </div>
-            <div className={`comic ${sized ? 'sized' : ''}`}>
+            <div className={`comic ${sized ? 'sized' : 'full'}`} style={{ '--shape': shape } as React.CSSProperties}>
               {shots.map((s) => (
                 <div key={s.start} className={`comic-shot ${s.n === current?.n ? 'on' : ''}`} style={sized ? { flexGrow: Math.max(0.4, Math.min(8, s.length)), flexBasis: Math.max(110 + Math.min(8, s.length) * 55, s.beats.length * 130) } : undefined}>
                   {s.beats.map((x: Beat, i) => (
@@ -319,7 +333,27 @@ export function Cuts({ sceneId }: { sceneId: string }) {
               ))}
             </div>
           </section>
-          <Timeline shots={shots} duration={data.duration} time={time} current={current?.n ?? 0} follow={playing} onSeek={seek} />
+          <Timeline shots={shots} duration={data.duration} time={time} current={current?.n ?? 0} follow={playing} onSeek={seek} plain={plain} setPlain={setPlain} />
+          <PaceGraph shots={shots} duration={data.duration} time={time} onSeek={seek} />
+          <Lengths shots={shots} />
+          {!running && (
+            <section>
+              <h2>In plain words</h2>
+              <p className="dim">What happens at each still, in about three words: “Man rides motorcycle”. Read together they tell the scene.</p>
+              {story ? <p className="cuts-story">{story}.</p> : <p className="dim">{fixable ? 'Nothing written yet. Type beside each still below.' : 'Nothing written yet.'}</p>}
+              <ol className="cuts-words">
+                {beats.map(({ x, s, i }) => (
+                  <li key={x.start} className={x === beat ? 'on' : ''}>
+                    <button type="button" className="thumb" onClick={() => seek(x.start)} aria-label={`Go to ${stamp(x.start)}`}>{x.thumb && <img src={x.thumb} alt="" loading="lazy" />}</button>
+                    <span className="mono dim">{i === 0 ? `${s.n}` : '·'} {stamp(x.start)}</span>
+                    {fixable
+                      ? <input key={x.text} defaultValue={x.text} maxLength={80} placeholder={x.start === 0 ? 'Man rides motorcycle' : ''} aria-label={`What happens at ${stamp(x.start)}`} onBlur={(e) => describe(x, e.target.value.trim())} onKeyDown={(e) => { if (e.key === 'Enter') { const all = [...e.currentTarget.closest('ol')!.querySelectorAll('input')]; (all[all.indexOf(e.currentTarget) + 1] ?? e.currentTarget).focus(); if (!all[all.indexOf(e.currentTarget) + 1]) e.currentTarget.blur(); } }} />
+                      : <span>{x.text || <span className="dim">—</span>}</span>}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
         </>
       )}
     </>
@@ -329,15 +363,15 @@ export function Cuts({ sceneId }: { sceneId: string }) {
 const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
 const WIDEST = 240;
 
-const Blocks = memo(function Blocks({ shots, scale, current, onSeek }: { shots: Shot[]; scale: number; current: number; onSeek(s: number): void }) {
+const Blocks = memo(function Blocks({ shots, scale, current, plain, onSeek }: { shots: Shot[]; scale: number; current: number; plain: boolean; onSeek(s: number): void }) {
   return (
     <>
       {shots.map((s) => {
         const w = s.length * scale;
         return (
           <button key={s.start} type="button" className={`cuts-block ${s.n % 2 ? '' : 'even'} ${s.n === current ? 'on' : ''}`} title={`Shot ${s.n} · ${secs(s.length)} · starts ${stamp(s.start)}`}
-            style={{ left: s.start * scale, width: Math.max(1, w - 1), backgroundImage: w >= 28 && s.thumb ? `url(${s.thumb})` : undefined }} onClick={() => onSeek(s.start)}>
-            {w >= 44 && <span className="mono">{s.length.toFixed(1)}</span>}
+            style={{ left: s.start * scale, width: Math.max(1, w - 1), backgroundImage: !plain && w >= 28 && s.thumb ? `url(${s.thumb})` : undefined }} onClick={() => onSeek(s.start)}>
+            {w >= (plain ? 26 : 44) && <span className="mono">{s.length.toFixed(1)}</span>}
           </button>
         );
       })}
@@ -345,7 +379,7 @@ const Blocks = memo(function Blocks({ shots, scale, current, onSeek }: { shots: 
   );
 });
 
-function Timeline({ shots, duration, time, current, follow, onSeek }: { shots: Shot[]; duration: number; time: number; current: number; follow: boolean; onSeek(s: number): void }) {
+function Timeline({ shots, duration, time, current, follow, onSeek, plain, setPlain }: { shots: Shot[]; duration: number; time: number; current: number; follow: boolean; onSeek(s: number): void; plain: boolean; setPlain(v: boolean): void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // 0 is "fit the whole scene"; 1 is as far in as it goes.
@@ -410,19 +444,97 @@ function Timeline({ shots, duration, time, current, follow, onSeek }: { shots: S
         <input type="range" min={0} max={1} step={0.01} value={zoom} onChange={(e) => zoomTo(Number(e.target.value))} aria-label="Zoom" />
         <button type="button" onClick={() => zoomTo(zoom + 0.15)} aria-label="Zoom in">+</button>
         <button type="button" onClick={() => zoomTo(0)}>Whole scene</button>
+        <span className="cuts-switch" role="group" aria-label="What the timeline shows">
+          <button type="button" className={plain ? '' : 'on'} aria-pressed={!plain} onClick={() => setPlain(false)}>Pictures</button>
+          <button type="button" className={plain ? 'on' : ''} aria-pressed={plain} onClick={() => setPlain(true)}>Lengths only</button>
+        </span>
         <span className="dim">The same edit drawn to scale. Ctrl + scroll also zooms.</span>
       </div>
       <div className="cuts-scroll" ref={wrap}>
-        <div className="cuts-line" style={{ width: Math.max(width, duration * scale) }}>
+        <div className={`cuts-line ${plain ? 'plain' : ''}`} style={{ width: Math.max(width, duration * scale) }}>
           <div className="cuts-ruler" onClick={onRuler}>
             {marks.map((t) => <span key={t} className="mono" style={{ left: t * scale }}>{step < 1 ? stamp(t) : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`}</span>)}
           </div>
           <div className="cuts-blocks">
-            <Blocks shots={shots} scale={scale} current={current} onSeek={onSeek} />
+            <Blocks shots={shots} scale={scale} current={current} plain={plain} onSeek={onSeek} />
             {shots.flatMap((s) => s.beats.slice(1).map((x) => <i key={x.start} className="cuts-beat" title={`Same shot, big change at ${stamp(x.start)}`} style={{ left: x.start * scale }} />))}
           </div>
           <i className="cuts-head" style={{ left: time * scale }} />
         </div>
+      </div>
+    </section>
+  );
+}
+
+const clockOf = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+/** How fast the cutting is through the scene: up is faster. One line, one scale. */
+function PaceGraph({ shots, duration, time, onSeek }: { shots: Shot[]; duration: number; time: number; onSeek(s: number): void }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    const el = wrap.current!;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el); setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const curve = useMemo(() => paceCurve(shots, duration), [shots, duration]);
+  const H = 150, LEFT = 34, BOTTOM = 20, TOP = 8;
+  const w = Math.max(10, width - LEFT), h = H - BOTTOM - TOP;
+  const peak = Math.max(10, ...curve.map((p) => p.perMinute));
+  const stepY = [5, 10, 20, 30, 60, 120, 240].find((s) => peak / s <= 3) ?? 480;
+  const top = Math.ceil(peak / stepY) * stepY;
+  const X = (t: number) => LEFT + (duration ? (t / duration) * w : 0), Y = (v: number) => TOP + h - (v / top) * h;
+  const line = curve.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.perMinute).toFixed(1)}`).join('');
+  const stepX = STEPS.find((s) => (s / duration) * w >= 64) ?? 600;
+  const at = hover == null ? null : curve.reduce((a, b) => (Math.abs(b.t - hover) < Math.abs(a.t - hover) ? b : a));
+  const timeAt = (e: React.MouseEvent) => Math.max(0, Math.min(duration, ((e.clientX - wrap.current!.getBoundingClientRect().left - LEFT) / w) * duration));
+  if (!curve.length) return null;
+  return (
+    <section className="cuts-timeline">
+      <h2>Pace</h2>
+      <p className="dim">How fast the cutting is, in cuts a minute. Peaks are bursts of quick cuts; valleys are long shots. Click to play from there.</p>
+      <div className="cuts-graph" ref={wrap} onMouseMove={(e) => setHover(timeAt(e))} onMouseLeave={() => setHover(null)} onClick={(e) => onSeek(timeAt(e))}>
+        {width > 0 && (
+          <svg width={width} height={H} role="img" aria-label={`Cutting pace through the scene, peaking at ${Math.round(peak)} cuts a minute`}>
+            {Array.from({ length: Math.round(top / stepY) + 1 }, (_, i) => i * stepY).map((v) => (
+              <g key={v}><line x1={LEFT} x2={width} y1={Y(v)} y2={Y(v)} className="grid" /><text x={LEFT - 6} y={Y(v) + 4} textAnchor="end">{v}</text></g>
+            ))}
+            {Array.from({ length: Math.floor(duration / stepX) + 1 }, (_, i) => i * stepX).map((t) => <text key={t} x={X(t)} y={H - 5}>{clockOf(t)}</text>)}
+            <path d={`${line}L${X(duration)},${Y(0)}L${X(0)},${Y(0)}Z`} className="area" />
+            <path d={line} className="line" />
+            <line x1={X(time)} x2={X(time)} y1={TOP} y2={TOP + h} className="head" />
+            {at && <><line x1={X(at.t)} x2={X(at.t)} y1={TOP} y2={TOP + h} className="cross" /><circle cx={X(at.t)} cy={Y(at.perMinute)} r={4} className="dot" /></>}
+          </svg>
+        )}
+        {at && (
+          <div className="cuts-tip" style={{ left: Math.min(Math.max(X(at.t) + 10, 0), Math.max(0, width - 190)) }}>
+            <strong className="mono">{clockOf(at.t)}</strong>
+            <span>{at.perMinute.toFixed(0)} cuts a minute</span>
+            <span className="dim">{at.perMinute > 0.5 ? `about ${secs(60 / at.perMinute)} a shot` : 'no cuts nearby'}</span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** How many shots there are of each length. */
+function Lengths({ shots }: { shots: Shot[] }) {
+  const bands = lengthBands(shots);
+  const most = Math.max(1, ...bands.map((b) => b.count));
+  return (
+    <section>
+      <h2>Shot lengths</h2>
+      <div className="cuts-bands" role="table" aria-label="Number of shots of each length">
+        {bands.map((b) => (
+          <div key={b.label} role="row" title={`${b.count} ${b.count === 1 ? 'shot' : 'shots'} of ${b.label.toLowerCase()}, ${secs(b.seconds)} in all`}>
+            <span role="cell">{b.label}</span>
+            <span role="cell" className="bar"><i style={{ width: `${(b.count / most) * 100}%` }} /></span>
+            <span role="cell" className="mono">{b.count} <span className="dim">· {shots.length ? Math.round((b.count / shots.length) * 100) : 0}%</span></span>
+          </div>
+        ))}
       </div>
     </section>
   );

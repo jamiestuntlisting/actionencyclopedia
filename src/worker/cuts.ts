@@ -10,6 +10,8 @@ const MAX_STILLS = 1500;
 const MAX_STILL_CHARS = 150_000;
 const key = (sceneId: string) => `cuts/${sceneId}.json`;
 const still = (v: unknown) => (typeof v === 'string' && v.length <= MAX_STILL_CHARS && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v) ? v : '');
+/** A few plain words about what happens in a shot. */
+const words = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 80) : '');
 const num = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
 
 /** Where the film's picture sat within the player: four fractions, or nothing. */
@@ -61,11 +63,11 @@ cuts.put('/scenes/:id/cuts', requireRole('super_user'), async (c) => {
   for (const raw of body.cuts as Record<string, unknown>[]) {
     const t = num(raw?.t, duration), score = num(raw?.score, 1), thumb = still(raw?.thumb);
     if (t == null || score == null || !thumb) return c.json({ error: 'That is not a breakdown.' }, 400);
-    list.push({ t, score, thumb, kind: raw.kind === 'change' ? 'change' : 'cut', ...(raw.pinned === true ? { pinned: true } : {}) });
+    list.push({ t, score, thumb, kind: raw.kind === 'change' ? 'change' : 'cut', ...(raw.pinned === true ? { pinned: true } : {}), ...(words(raw.text) ? { text: words(raw.text) } : {}) });
   }
   const breakdown = {
     sceneId: id, videoId: typeof body.videoId === 'string' ? body.videoId.slice(0, 64) : '', duration,
-    first: still(body.first), cuts: list,
+    first: still(body.first), firstText: words(body.firstText), cuts: list,
     threshold: num(body.threshold, 1) ?? 0.1, changeThreshold: num(body.changeThreshold, 1) ?? 0.12,
     frame: frameOf(body.frame),
     complete: body.complete === true, madeAt: now() * 1000, savedBy: c.get('user')!.id,

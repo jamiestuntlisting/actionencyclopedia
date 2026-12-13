@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Clock, CutFinder, FRAME_H, FRAME_W, FrameFinder, lengthBands, paceCurve, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, pagesOf, panelsOf, type Shot, shotsOf } from '../src/web/cuts';
+import { Clock, MOVE_H, MOVE_W, MoveFinder, moveOf, CutFinder, FRAME_H, FRAME_W, FrameFinder, lengthBands, paceCurve, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, pagesOf, panelsOf, type Shot, shotsOf } from '../src/web/cuts';
 
 /** A small grey picture: a bright bar on a flat background, with a little grain. */
 function picture(background: number, bar: number, seed = 0): Uint8Array {
@@ -177,5 +177,56 @@ describe('comic pages', () => {
     // A lone last panel takes a shot from the page before.
     const nine = pagesOf(Array.from({ length: 9 }, (_, i) => shot(i + 1, i, 1)));
     expect(nine.map((p) => p.rows.flat().length)).toEqual([7, 2]);
+  });
+});
+
+describe('camera moves', () => {
+  // A busy picture much bigger than the frame, so the frame can travel over it.
+  const BIG = 600;
+  const world = new Uint8Array(BIG * BIG);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const blobs = Array.from({ length: 220 }, () => [rnd() * BIG, rnd() * BIG, 6 + rnd() * 22, 60 + rnd() * 190]);
+  for (let y = 0; y < BIG; y++) for (let x = 0; x < BIG; x++) {
+    let v = 30;
+    for (const [bx, by, r, l] of blobs) if ((x - bx) ** 2 + (y - by) ** 2 < r * r) v = l;
+    world[y * BIG + x] = v;
+  }
+  /** The frame looking at the world with its middle at (cx, cy), `scale` world pixels to one of its own. */
+  const frame = (cx: number, cy: number, scale = 1) => {
+    const out = new Uint8Array(MOVE_W * MOVE_H);
+    for (let y = 0; y < MOVE_H; y++) for (let x = 0; x < MOVE_W; x++) {
+      const wx = Math.round(cx + (x - MOVE_W / 2) * scale), wy = Math.round(cy + (y - MOVE_H / 2) * scale);
+      out[y * MOVE_W + x] = world[Math.max(0, Math.min(BIG - 1, wy)) * BIG + Math.max(0, Math.min(BIG - 1, wx))];
+    }
+    return out;
+  };
+  /** Three seconds of looking, with the camera where `at` says at each moment. */
+  const watch = (at: (t: number) => [number, number, number?]) => {
+    const finder = new MoveFinder();
+    for (let i = 0; i <= 72; i++) { const t = i / 24; finder.push(frame(...at(t)), t); }
+    return moveOf(finder.samples, 0, 3)!;
+  };
+
+  it('tells a pan from a tilt, and which way', () => {
+    expect(watch((t) => [200 + t * 60, 300])).toMatchObject({ pan: 1, tilt: 0, label: 'Pan right', sign: '→' });
+    expect(watch((t) => [400 - t * 60, 300])).toMatchObject({ pan: -1, label: 'Pan left', sign: '←' });
+    expect(watch((t) => [300, 400 - t * 40])).toMatchObject({ pan: 0, tilt: 1, label: 'Tilt up', sign: '↑' });
+    expect(watch((t) => [200 + t * 60, 200 + t * 40])).toMatchObject({ pan: 1, tilt: -1, label: 'Pan right, tilt down', sign: '↘' });
+  });
+
+  it('sees a push in, a still frame, and a hand-held wobble', () => {
+    expect(watch((t) => [300, 300, 1.6 - t * 0.25])).toMatchObject({ pan: 0, tilt: 0, push: 1, label: 'Push in' });
+    expect(watch((t) => [300, 300, 1 + t * 0.25])).toMatchObject({ push: -1, label: 'Pull out' });
+    expect(watch(() => [300, 300])).toMatchObject({ still: true, handheld: false, label: 'Still', sign: '' });
+    expect(watch((t) => [300 + Math.sin(t * 19) * 5 + Math.sin(t * 7) * 4, 300 + Math.cos(t * 13) * 4])).toMatchObject({ pan: 0, tilt: 0, handheld: true, label: 'Handheld' });
+  });
+
+  it('says nothing across a cut or with too little to go on', () => {
+    const finder = new MoveFinder();
+    finder.push(frame(100, 100), 0); finder.push(frame(450, 420), 0.2); finder.push(frame(120, 480), 0.4);
+    expect(finder.samples).toEqual([]);
+    expect(moveOf(finder.samples, 0, 1)).toBeNull();
+    expect(moveOf(undefined, 0, 1)).toBeNull();
   });
 });

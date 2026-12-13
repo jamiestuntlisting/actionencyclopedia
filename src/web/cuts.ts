@@ -104,6 +104,8 @@ export interface Breakdown {
   /** What happens in the opening picture, in a few plain words. */
   firstText?: string;
   cuts: Cut[];
+  /** How the camera moved, looked at a few times a second, flattened to [t, x, y, z, t, x, y, z, …]. See MoveSample. */
+  motion?: number[];
   threshold: number;
   changeThreshold?: number;
   /** Where the film's picture was within the player, when black bars were trimmed off the stills. */
@@ -326,4 +328,88 @@ export function pagesOf(shots: Shot[], most = 8): ComicPage[] {
     let at = 0;
     return { n: i + 1, rows: dealt.map((count) => panels.slice(at, (at += count))) };
   });
+}
+
+// ---- How the camera moves ----
+// Measured, not guessed: while the scene plays, the middle of the picture is compared with itself a moment
+// earlier to see how far everything slid, and whether it grew or shrank. A subject that fills the frame and
+// moves can look like a camera move, so each answer is a good first reading, not the last word.
+
+export const MOVE_W = 160, MOVE_H = 90;
+/** Looks are at least this far apart, in seconds, so slow moves add up to something that can be seen. */
+const MOVE_GAP = 0.1;
+
+/** How far `now` has slid along from `then`, in places, or null when the two do not match up anywhere. */
+function slide(then: Float32Array, now: Float32Array, from: number, to: number, reach: number): number | null {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = from; i < to; i++) { lo = Math.min(lo, now[i]); hi = Math.max(hi, now[i]); }
+  // Nothing to hold on to (a black or flat picture): call it no movement.
+  if (hi - lo < 6) return 0;
+  const cost = (s: number) => {
+    let sum = 0, n = 0;
+    for (let i = Math.max(from, from - s); i < Math.min(to, to - s); i++) { sum += Math.abs(now[i] - then[i + s]); n++; }
+    return sum / n;
+  };
+  let best = 0, least = Infinity;
+  const costs: number[] = [];
+  for (let s = -reach; s <= reach; s++) { const c = cost(s); costs.push(c); if (c < least) { least = c; best = s; } }
+  // No good match (a cut, a flash), or the picture went further than we look.
+  if (least > Math.max(4, (hi - lo) * 0.12) || Math.abs(best) === reach) return null;
+  const a = costs[best + reach - 1], b = least, c = costs[best + reach + 1];
+  const curve = a - 2 * b + c;
+  return best + (curve > 1e-6 ? (0.5 * (a - c)) / curve : 0);
+}
+
+/** One look at the movement: when, how far the camera turned right and up (in picture widths and heights), and how much it pushed in. */
+export type MoveSample = [t: number, x: number, y: number, z: number];
+
+export class MoveFinder {
+  private then: { t: number; cols: Float32Array; rows: Float32Array } | null = null;
+  readonly samples: MoveSample[] = [];
+
+  /** `grey` is MOVE_W × MOVE_H, from the middle of the picture. */
+  push(grey: Uint8Array, t: number) {
+    const last = this.then;
+    if (last && t - last.t < MOVE_GAP && t >= last.t) return;
+    const cols = new Float32Array(MOVE_W), rows = new Float32Array(MOVE_H);
+    for (let y = 0; y < MOVE_H; y++) for (let x = 0; x < MOVE_W; x++) { const v = grey[y * MOVE_W + x]; cols[x] += v / MOVE_H; rows[y] += v / MOVE_W; }
+    this.then = { t, cols, rows };
+    // After a pause or a jump there is nothing sensible to compare with.
+    if (!last || t < last.t || t - last.t > 0.6) return;
+    const half = MOVE_W / 2;
+    const across = slide(last.cols, cols, 0, MOVE_W, 24), down = slide(last.rows, rows, 0, MOVE_H, 14);
+    if (across == null || down == null) return;
+    const left = slide(last.cols, cols, 0, half, 12), right = slide(last.cols, cols, half, MOVE_W, 12);
+    // Pushing in, the left half slides left and the right half slides right.
+    const z = left == null || right == null ? 0 : (left - right) / half;
+    // The picture sliding left means the camera turned right; sliding down means it tilted up.
+    const round = (v: number) => Math.round(v * 1e4) / 1e4;
+    this.samples.push([Math.round(((t + last.t) / 2) * 100) / 100, round(across / MOVE_W), round(-down / MOVE_H), round(z)]);
+  }
+}
+
+/** What the camera does through a stretch of the scene. */
+export interface Move { pan: -1 | 0 | 1; tilt: -1 | 0 | 1; push: -1 | 0 | 1; handheld: boolean; still: boolean; /** "Pan right, push in" */ label: string; /** "→" */ sign: string }
+
+const ARROWS = ['↙', '↓', '↘', '←', '', '→', '↖', '↑', '↗'];
+
+/** Reads the camera move between two moments from the looks taken there, or null when there are too few. */
+export function moveOf(samples: MoveSample[] | undefined, start: number, end: number): Move | null {
+  // The edges are left out: the looks either side of a cut are the least sure.
+  const inside = (samples ?? []).filter((s) => s[0] > start + 0.12 && s[0] < end - 0.12);
+  if (inside.length < 2) return null;
+  let x = 0, y = 0, z = 0, ax = 0, ay = 0, az = 0;
+  for (const s of inside) { x += s[1]; y += s[2]; z += s[3]; ax += Math.abs(s[1]); ay += Math.abs(s[2]); az += Math.abs(s[3]); }
+  const seconds = Math.max(0.3, inside[inside.length - 1][0] - inside[0][0]);
+  // A move goes somewhere: most of the sliding is in one direction, and it adds up to a good part of the picture.
+  const going = (net: number, all: number, least: number) => (Math.abs(net) >= least && Math.abs(net) >= all * 0.6 ? (Math.sign(net) as -1 | 1) : 0);
+  const pan = going(x, ax, 0.12), tilt = going(y, ay, 0.12), push = going(z, az, 0.1);
+  // What is left over once the going-somewhere is taken out is wobble.
+  const wobble = (ax - Math.abs(x) + (ay - Math.abs(y))) / seconds;
+  const handheld = wobble >= 0.04;
+  const still = !pan && !tilt && !push && (ax + ay) / seconds < 0.012;
+  const parts = [pan && `Pan ${pan > 0 ? 'right' : 'left'}`, tilt && `Tilt ${tilt > 0 ? 'up' : 'down'}`, push && (push > 0 ? 'Push in' : 'Pull out'), handheld && 'Handheld', still && 'Still'].filter(Boolean) as string[];
+  const label = parts.map((p, i) => (i ? p.toLowerCase() : p)).join(', ');
+  const sign = [ARROWS[(tilt + 1) * 3 + pan + 1], push > 0 ? '⊕' : push < 0 ? '⊖' : '', handheld ? '≈' : ''].join('');
+  return { pan, tilt, push, handheld, still, label, sign };
 }

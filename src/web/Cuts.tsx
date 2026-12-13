@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { CANNOT, canCapture, stopSharing, watchElement } from './capture';
-import { type Beat, type Breakdown, Clock, type Cut, CutFinder, FRAME_H, FRAME_W, FrameFinder, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, lengthBands, pagesOf, paceCurve, paceOf, saveBreakdown, shotsOf, trimStill } from './cuts';
+import { type Beat, type Breakdown, Clock, type Cut, CutFinder, FRAME_H, FRAME_W, FrameFinder, MOVE_H, MOVE_W, type Move, MoveFinder, type MoveSample, moveOf, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, lengthBands, pagesOf, paceCurve, paceOf, saveBreakdown, shotsOf, trimStill } from './cuts';
 import { type Player, createPlayer } from './player';
 import { linkProps } from './router';
 
@@ -27,6 +27,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   // Two separate choices: how the shots are laid out, and how big each picture is.
   const [comic, setComic] = useState(false);
   const [sized, setSized] = useState(true);
+  const [arrows, setArrows] = useState(true);
   const [plain, setPlain] = useState(false);
   const [changeThreshold, setChangeThreshold] = useState(DEFAULT_CHANGE);
 
@@ -154,6 +155,11 @@ export function Cuts({ sceneId }: { sceneId: string }) {
     wide.width = FRAME_W; wide.height = FRAME_H;
     const wg = wide.getContext('2d', { willReadFrequently: true })!;
     let barsAt = 0;
+    const moves = new MoveFinder();
+    const mid = document.createElement('canvas');
+    mid.width = MOVE_W; mid.height = MOVE_H;
+    const mg = mid.getContext('2d', { willReadFrequently: true })!;
+    let movesAt = -1;
     const cuts: Cut[] = [];
     let first = '', done = false, seen = 0, since = 0;
     // The shared picture is not on the page, so we look at it once per screen refresh; repeats of the same picture are skipped.
@@ -167,6 +173,12 @@ export function Cuts({ sceneId }: { sceneId: string }) {
         g.drawImage(feed.video, a.x, a.y + a.h * 0.15, a.w, a.h * 0.7, 0, 0, SIG_W, SIG_H);
         const found = finder.push(grey(g.getImageData(0, 0, SIG_W, SIG_H).data), t);
         seen = finder.seen;
+        // How the camera moves is read from the middle of the picture, clear of black bars and the player's own controls.
+        if (t - movesAt >= 0.1 || t < movesAt) {
+          movesAt = t;
+          mg.drawImage(feed.video, a.x + a.w * 0.1, a.y + a.h * 0.2, a.w * 0.8, a.h * 0.6, 0, 0, MOVE_W, MOVE_H);
+          moves.push(grey(mg.getImageData(0, 0, MOVE_W, MOVE_H).data), t);
+        }
         // A few times a second, note which parts of the player are black. The first seconds are skipped: the player shows its title then.
         if (t > 4 && performance.now() - barsAt > 180) {
           barsAt = performance.now();
@@ -196,7 +208,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
         const frame = bars.frame();
         const trim = (x: string) => trimStill(x, frame).catch(() => x);
         const trimmed = await Promise.all(cuts.map(async (c) => ({ ...c, thumb: await trim(c.thumb) })));
-        const b: Breakdown = { sceneId, videoId: videoId.current, duration, first: await trim(first || cuts[0]?.thumb || ''), cuts: trimmed, threshold, changeThreshold, frame, complete, madeAt: Date.now() };
+        const b: Breakdown = { sceneId, videoId: videoId.current, duration, first: await trim(first || cuts[0]?.thumb || ''), cuts: trimmed, motion: moves.samples.flat(), threshold, changeThreshold, frame, complete, madeAt: Date.now() };
         setRunning(null); setSaved(b); setShared('waiting'); fresh.current = true;
         void saveBreakdown(b);
       })();
@@ -237,6 +249,9 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const fixable = canSave || shared !== 'saved';
   // The film's own shape, for showing whole frames: the player is 16:9 and the stills were trimmed to the picture inside it.
   const shape = saved?.frame ? ((saved.frame.w / saved.frame.h) * 16) / 9 : 16 / 9;
+  // The camera move of each shot, from the looks taken while the cuts were found.
+  const samples = useMemo(() => { const m = (running ? null : saved?.motion) ?? [], out: MoveSample[] = []; for (let i = 0; i + 3 < m.length; i += 4) out.push([m[i], m[i + 1], m[i + 2], m[i + 3]]); return out; }, [running, saved?.motion]);
+  const moveBy = useMemo(() => new Map(shots.map((s) => [s.n, samples.length ? moveOf(samples, s.start, s.end) : null])), [shots, samples]);
   const pages = useMemo(() => (comic ? pagesOf(shots) : []), [shots, comic]);
   const beats = shots.flatMap((s) => s.beats.map((x, i) => ({ x, s, i })));
   const story = beats.map((b) => b.x.text.trim().replace(/[.\s]+$/, '')).filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1)).join('. ');
@@ -335,23 +350,27 @@ export function Cuts({ sceneId }: { sceneId: string }) {
                 <button type="button" className={comic ? 'on' : ''} aria-pressed={comic} onClick={() => setComic(true)}>Comic view</button>
                 <button type="button" className={comic ? '' : 'on'} aria-pressed={!comic} onClick={() => setComic(false)}>Linear view</button>
               </span>
+{!comic && (
               <span className="cuts-switch" role="group" aria-label="How big each picture is">
                 <button type="button" className={sized ? 'on' : ''} aria-pressed={sized} onClick={() => setSized(true)}>Sized by length</button>
                 <button type="button" className={sized ? '' : 'on'} aria-pressed={!sized} onClick={() => setSized(false)}>Whole frames</button>
               </span>
+              )}
+              {comic && samples.length > 0 && <label className="cuts-check"><input type="checkbox" checked={arrows} onChange={(e) => setArrows(e.target.checked)} /> Camera arrows</label>}
               <span className="dim">{comic ? 'One panel a shot, and a second or third only where a long shot changes.' : 'Each box is one shot. Panels joined inside a box are the same shot after a big change in the picture.'}</span>
             </div>
             {comic && (
-              <div className={`cpages ${sized ? '' : 'full'}`} style={{ '--shape': shape } as React.CSSProperties}>
+              <div className="cpages" style={{ '--shape': shape } as React.CSSProperties}>
                 {pages.map((page) => (
                   <div key={page.n} className="cpage">
                     {page.rows.map((row, r) => (
-                      <div key={r} className="cpage-row" style={sized ? { flexGrow: row.length === 1 ? 1.25 : 1 } : undefined}>
+                      <div key={r} className="cpage-row">
                         {row.map(({ shot: s, beat: x, opening }) => (
-                          <button key={x.start} type="button" className={`panel ${x === beat ? 'on' : ''}`} style={sized ? { flexGrow: Math.max(1, Math.min(2.2, Math.sqrt(opening ? s.length : x.end - x.start))) } : undefined}
-                            onClick={() => seek(x.start)} aria-label={`Go to ${stamp(x.start)} in shot ${s.n}`} title={`Shot ${s.n} · ${secs(s.length)} · ${stamp(x.start)}`}>
+                          <button key={x.start} type="button" className={`panel ${x === beat ? 'on' : ''}`}
+                            onClick={() => seek(x.start)} aria-label={`Go to ${stamp(x.start)} in shot ${s.n}`} title={[`Shot ${s.n}`, secs(s.length), stamp(x.start), moveBy.get(s.n)?.label].filter(Boolean).join(' · ')}>
                             {x.thumb && <img src={x.thumb} alt="" loading="lazy" />}
                             {opening && <span className="panel-len mono">{secs(s.length)}</span>}
+                            {opening && arrows && moveBy.get(s.n)?.sign && <span className="panel-move" aria-label={moveBy.get(s.n)!.label}>{moveBy.get(s.n)!.sign}</span>}
                             {x.text && <span className="panel-words">{x.text}</span>}
                           </button>
                         ))}
@@ -384,7 +403,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
               ))}
             </div>
           </section>
-          <Timeline shots={shots} duration={data.duration} time={time} current={current?.n ?? 0} follow={playing} onSeek={seek} plain={plain} setPlain={setPlain} />
+          <Timeline moves={moveBy} shots={shots} duration={data.duration} time={time} current={current?.n ?? 0} follow={playing} onSeek={seek} plain={plain} setPlain={setPlain} />
           <PaceGraph shots={shots} duration={data.duration} time={time} onSeek={seek} />
           <Lengths shots={shots} />
           {!running && (
@@ -436,7 +455,7 @@ const Blocks = memo(function Blocks({ shots, scale, current, plain, onSeek }: { 
   );
 });
 
-function Timeline({ shots, duration, time, current, follow, onSeek, plain, setPlain }: { shots: Shot[]; duration: number; time: number; current: number; follow: boolean; onSeek(s: number): void; plain: boolean; setPlain(v: boolean): void }) {
+function Timeline({ moves, shots, duration, time, current, follow, onSeek, plain, setPlain }: { moves: Map<number, Move | null>; shots: Shot[]; duration: number; time: number; current: number; follow: boolean; onSeek(s: number): void; plain: boolean; setPlain(v: boolean): void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // 0 is "fit the whole scene"; 1 is as far in as it goes.
@@ -519,6 +538,15 @@ function Timeline({ shots, duration, time, current, follow, onSeek, plain, setPl
               ? <div className="cuts-rows" aria-hidden="true"><span>V2</span><span>V1</span></div>
               : shots.flatMap((s) => s.beats.slice(1).map((x) => <i key={x.start} className="cuts-beat" title={`Same shot, big change at ${stamp(x.start)}`} style={{ left: x.start * scale }} />))}
           </div>
+          {/* The camera row: what the camera does through each shot, where it was measured. */}
+          {[...moves.values()].some(Boolean) && (
+            <div className="cuts-cam">
+              {shots.map((s) => {
+                const m = moves.get(s.n), w = s.length * scale;
+                return m && !m.still && m.label ? <span key={s.start} className={`cuts-move ${m.pan || m.tilt || m.push ? 'going' : ''}`} title={`Shot ${s.n}: ${m.label}`} style={{ left: s.start * scale, width: Math.max(1, w - 1) }}>{w >= 16 && <b>{m.sign}</b>}{w >= 110 && ` ${m.label}`}</span> : null;
+              })}
+            </div>
+          )}
           <i className="cuts-head" style={{ left: time * scale }} />
         </div>
       </div>

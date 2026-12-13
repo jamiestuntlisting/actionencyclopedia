@@ -73,6 +73,8 @@ cuts.put('/scenes/:id/cuts', requireRole('super_user'), async (c) => {
     first: still(body.first), firstText: words(body.firstText), cuts: list,
     threshold: num(body.threshold, 1) ?? 0.1, changeThreshold: num(body.changeThreshold, 1) ?? 0.12,
     frame: frameOf(body.frame),
+    // How the camera moved: plain numbers, four to a look.
+    ...(Array.isArray(body.motion) && body.motion.length <= 200_000 && body.motion.length % 4 === 0 && body.motion.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 24 * 3600) ? { motion: body.motion as number[] } : {}),
     complete: body.complete === true, madeAt: now() * 1000, savedBy: c.get('user')!.id,
   };
   // The number of shots rides along with the file, so the browse page can show it without opening each one.

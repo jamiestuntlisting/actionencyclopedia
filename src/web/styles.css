@@ -262,3 +262,4 @@ button.shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit:
 .cuts-words .thumb { padding: 0; display: block; width: 100%; }
 .cuts-words li.on .thumb { border-color: var(--amber); }
 .cuts-words input { width: 100%; }
+.cuts-write { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }

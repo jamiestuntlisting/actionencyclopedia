@@ -14,6 +14,8 @@ export interface Env {
   COLLECTOR_KEY?: string;
   YOUTUBE_API_KEY?: string;
   VIMEO_TOKEN?: string;
+  /** For writing the plain words under the stills of a breakdown. */
+  ANTHROPIC_API_KEY?: string;
 }
 
 export interface User {

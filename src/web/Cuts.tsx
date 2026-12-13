@@ -63,6 +63,29 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   }, [shared, canSave, saved, sceneId]);
   useEffect(() => () => { stop.current = () => {}; stopSharing(); }, []);
 
+  // The plain words are written on the server from the saved stills. Words already there are kept unless asked.
+  const [writing, setWriting] = useState<'idle' | 'busy' | { error: string } | { wrote: number }>('idle');
+  const fresh = useRef(false);
+  const write = useCallback(async (again = false) => {
+    setWriting('busy');
+    try {
+      const r = await api<{ written: number; breakdown: Breakdown }>(`/api/scenes/${sceneId}/cuts/words`, { again }, 'POST');
+      const text = new Map(r.breakdown.cuts.map((c) => [c.t, c.text]));
+      // Laid over what is on the page now, so anything typed while it ran is not lost.
+      setSaved((b) => {
+        if (!b) return b;
+        const next = { ...b, firstText: (!again && b.firstText) || r.breakdown.firstText, cuts: b.cuts.map((c) => ({ ...c, text: (!again && c.text) || text.get(c.t) || c.text })) };
+        void saveBreakdown(next);
+        return next;
+      });
+      setWriting({ wrote: r.written });
+    } catch (e) { setWriting({ error: e instanceof Error ? e.message : 'The words could not be written.' }); }
+  }, [sceneId]);
+  // Straight after the cuts are found and saved, the words are written without being asked.
+  useEffect(() => {
+    if (shared === 'saved' && fresh.current && canSave) { fresh.current = false; void write(); }
+  }, [shared, canSave, write]);
+
   useEffect(() => {
     let gone = false;
     setScene(null); setError(''); setDuration(0); setPlaying(false);
@@ -172,7 +195,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
         const trim = (x: string) => trimStill(x, frame).catch(() => x);
         const trimmed = await Promise.all(cuts.map(async (c) => ({ ...c, thumb: await trim(c.thumb) })));
         const b: Breakdown = { sceneId, videoId: videoId.current, duration, first: await trim(first || cuts[0]?.thumb || ''), cuts: trimmed, threshold, changeThreshold, frame, complete, madeAt: Date.now() };
-        setRunning(null); setSaved(b); setShared('waiting');
+        setRunning(null); setSaved(b); setShared('waiting'); fresh.current = true;
         void saveBreakdown(b);
       })();
     };
@@ -340,7 +363,14 @@ export function Cuts({ sceneId }: { sceneId: string }) {
             <section>
               <h2>In plain words</h2>
               <p className="dim">What happens at each still, in about three words: “Man rides motorcycle”. Read together they tell the scene.</p>
-              {story ? <p className="cuts-story">{story}.</p> : <p className="dim">{fixable ? 'Nothing written yet. Type beside each still below.' : 'Nothing written yet.'}</p>}
+              {story ? <p className="cuts-story">{story}.</p> : <p className="dim">{writing === 'busy' ? 'Writing the words…' : fixable ? 'Nothing written yet. Type beside each still below.' : 'Nothing written yet.'}</p>}
+              {canSave && shared === 'saved' && (
+                <p className="cuts-write">
+                  <button type="button" disabled={writing === 'busy'} onClick={() => void write()}>{writing === 'busy' ? 'Writing the words…' : 'Write the missing words'}</button>
+                  {story && <button type="button" disabled={writing === 'busy'} onClick={() => { if (confirm('Write every line again? This replaces the words that are there now, for everyone.')) void write(true); }}>Write them all again</button>}
+                  {typeof writing === 'object' && <span className={'error' in writing ? 'error' : 'dim'} role="status">{'error' in writing ? writing.error : writing.wrote ? `Wrote ${writing.wrote} ${writing.wrote === 1 ? 'line' : 'lines'}. Change any of them below.` : 'Every still already has words.'}</span>}
+                </p>
+              )}
               <ol className="cuts-words">
                 {beats.map(({ x, s, i }) => (
                   <li key={x.start} className={x === beat ? 'on' : ''}>

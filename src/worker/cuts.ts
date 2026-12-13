@@ -4,6 +4,7 @@
 import { Hono } from 'hono';
 import { requireRole } from './auth';
 import { type AppEnv, hasRole, now } from './env';
+import { type Still, WordsError, writeWords } from './words';
 
 const MAX_BYTES = 12 * 1024 * 1024;
 const MAX_STILLS = 1500;
@@ -76,6 +77,34 @@ cuts.put('/scenes/:id/cuts', requireRole('super_user'), async (c) => {
   const shots = 1 + list.filter((x) => x.kind === 'cut' && (x.pinned || x.score >= breakdown.threshold)).length;
   await c.env.SHOTS.put(key(id), JSON.stringify(breakdown), { httpMetadata: { contentType: 'application/json' }, customMetadata: { shots: String(shots) } });
   return c.json({ ok: true });
+});
+
+/**
+ * Writes the plain words under the stills of a saved breakdown. Only the stills that have none are written,
+ * unless everything is asked for again, so words a person typed are kept.
+ */
+cuts.post('/scenes/:id/cuts/words', requireRole('super_user'), async (c) => {
+  const id = c.req.param('id');
+  if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: 'Writing the words is not set up yet: the site has no ANTHROPIC_API_KEY.' }, 503);
+  const scene = await c.env.DB.prepare('SELECT s.name, t.name AS title, t.year FROM scenes s LEFT JOIN titles t ON t.id = s.title_id WHERE s.id = ?').bind(id).first<{ name: string; title: string | null; year: number | null }>();
+  const object = scene && (await c.env.SHOTS.get(key(id)));
+  if (!scene || !object) return c.json({ error: 'There is no saved breakdown for that scene.' }, 404);
+  const again = (await c.req.json<{ again?: boolean }>().catch(() => null))?.again === true;
+  const breakdown = await object.json<{ first: string; firstText?: string; cuts: Still[] }>();
+  // The opening picture is a still like the others; it just lives in its own place in the file.
+  const opening: Still | null = breakdown.first ? { t: 0, thumb: breakdown.first, text: breakdown.firstText || undefined } : null;
+  const stills = [...(opening ? [opening] : []), ...breakdown.cuts];
+  let written: number;
+  try {
+    written = await writeWords(c.env.ANTHROPIC_API_KEY, `"${scene.name}"${scene.title ? ` from ${scene.title}${scene.year ? ` (${scene.year})` : ''}` : ''}`, stills, again);
+  } catch (e) {
+    if (e instanceof WordsError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
+  if (opening) breakdown.firstText = words(opening.text);
+  for (const cut of breakdown.cuts) if (cut.text) cut.text = words(cut.text);
+  if (written) await c.env.SHOTS.put(key(id), JSON.stringify(breakdown), { httpMetadata: { contentType: 'application/json' }, customMetadata: object.customMetadata });
+  return c.json({ ok: true, written, breakdown });
 });
 
 cuts.delete('/scenes/:id/cuts', requireRole('super_user'), async (c) => {

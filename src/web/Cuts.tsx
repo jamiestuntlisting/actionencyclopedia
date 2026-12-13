@@ -363,13 +363,12 @@ export function Cuts({ sceneId }: { sceneId: string }) {
           {!running && (
             <section>
               <h2>In plain words</h2>
-              <p className="dim">What happens at each still, in about three words: “Man rides motorcycle”. Read together they tell the scene.</p>
-              {story ? <p className="cuts-story">{story}.</p> : <p className="dim">{writing === 'busy' ? 'Writing the words…' : fixable ? 'Nothing written yet. Type beside each still below.' : 'Nothing written yet.'}</p>}
+              {story ? <p className="cuts-story">{story}.</p> : writing === 'busy' && <p className="dim">Writing the words…</p>}
               {canWrite && shared === 'saved' && (
                 <p className="cuts-write">
                   <button type="button" disabled={writing === 'busy'} onClick={() => void write()}>{writing === 'busy' ? 'Writing the words…' : 'Write the missing words'}</button>
                   {story && <button type="button" disabled={writing === 'busy'} onClick={() => { if (confirm('Write every line again? This replaces the words that are there now, for everyone.')) void write(true); }}>Write them all again</button>}
-                  {typeof writing === 'object' && <span className={'error' in writing ? 'error' : 'dim'} role="status">{'error' in writing ? writing.error : writing.wrote ? `Wrote ${writing.wrote} ${writing.wrote === 1 ? 'line' : 'lines'}. Change any of them below: click a line and type.` : 'Every still already has words.'}</span>}
+                  {typeof writing === 'object' && <span className={'error' in writing ? 'error' : 'dim'} role="status">{'error' in writing ? writing.error : writing.wrote ? `Wrote ${writing.wrote} ${writing.wrote === 1 ? 'line' : 'lines'}. ` : 'Every still already has words.'}</span>}
                 </p>
               )}
               <ol className="cuts-words">
@@ -378,7 +377,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
                     <button type="button" className="thumb" onClick={() => seek(x.start)} aria-label={`Go to ${stamp(x.start)}`}>{x.thumb && <img src={x.thumb} alt="" loading="lazy" />}</button>
                     <span className="mono dim">{i === 0 ? `${s.n}` : '·'} {stamp(x.start)}</span>
                     {fixable
-                      ? <input key={x.text} defaultValue={x.text} maxLength={80} placeholder={x.start === 0 ? 'Man rides motorcycle' : ''} aria-label={`What happens at ${stamp(x.start)}`} onBlur={(e) => describe(x, e.target.value.trim())} onKeyDown={(e) => { if (e.key === 'Enter') { const all = [...e.currentTarget.closest('ol')!.querySelectorAll('input')]; (all[all.indexOf(e.currentTarget) + 1] ?? e.currentTarget).focus(); if (!all[all.indexOf(e.currentTarget) + 1]) e.currentTarget.blur(); } }} />
+                      ? <input key={x.text} defaultValue={x.text} maxLength={80} aria-label={`What happens at ${stamp(x.start)}`} onBlur={(e) => describe(x, e.target.value.trim())} onKeyDown={(e) => { if (e.key === 'Enter') { const all = [...e.currentTarget.closest('ol')!.querySelectorAll('input')]; (all[all.indexOf(e.currentTarget) + 1] ?? e.currentTarget).focus(); if (!all[all.indexOf(e.currentTarget) + 1]) e.currentTarget.blur(); } }} />
                       : <span>{x.text || <span className="dim">—</span>}</span>}
                   </li>
                 ))}

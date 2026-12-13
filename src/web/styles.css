@@ -277,3 +277,8 @@ button.shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit:
 .panel-len { position: absolute; left: 0; top: 0; background: #f4d35e; color: #12100e; padding: 0 6px; font-size: 11px; border-right: 2px solid #12100e; border-bottom: 2px solid #12100e; }
 .panel-words { position: absolute; left: 6px; right: 6px; bottom: 6px; width: fit-content; max-width: calc(100% - 12px); background: #fffbe9; color: #12100e; border: 2px solid #12100e; padding: 2px 7px; font-size: 13px; font-weight: 600; line-height: 1.25; text-align: left; }
 .cpage-n { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 11px; color: #5a5146; }
+/* Comic view with whole frames: the same pages, every panel the film's own shape and nothing cropped. */
+.cpages.full .cpage { aspect-ratio: auto; display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
+.cpages.full .cpage-row { display: contents; }
+.cpages.full .panel { aspect-ratio: var(--shape, 1.778); }
+.cpages.full .panel img { object-fit: contain; }

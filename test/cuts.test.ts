@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Clock, CutFinder, FRAME_H, FRAME_W, FrameFinder, lengthBands, paceCurve, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, shotsOf } from '../src/web/cuts';
+import { Clock, CutFinder, FRAME_H, FRAME_W, FrameFinder, lengthBands, paceCurve, DEFAULT_THRESHOLD, SIG_H, SIG_W, difference, paceOf, pagesOf, panelsOf, type Shot, shotsOf } from '../src/web/cuts';
 
 /** A small grey picture: a bright bar on a flat background, with a little grain. */
 function picture(background: number, bar: number, seed = 0): Uint8Array {
@@ -151,5 +151,31 @@ describe('finding cuts', () => {
   it('carries a few plain words for each still', () => {
     const b = { duration: 10, first: 'a', firstText: 'Bridge at night', cuts: [{ t: 4, score: 0.3, thumb: 'c', text: 'Man rides motorcycle' }, { t: 2, score: 0.2, thumb: 'b', kind: 'change' as const }] };
     expect(shotsOf(b, 0.1).flatMap((s) => s.beats.map((x) => x.text))).toEqual(['Bridge at night', '', 'Man rides motorcycle']);
+  });
+});
+
+describe('comic pages', () => {
+  const shot = (n: number, start: number, length: number, changes: [number, number][] = []): Shot => {
+    const times = [start, ...changes.map(([t]) => t), start + length];
+    const beats = [null, ...changes].map((c, i) => ({ start: times[i], end: times[i + 1], thumb: '', text: '', cut: c ? { t: c[0], score: c[1], thumb: '', kind: 'change' as const } : null }));
+    return { n, start, end: start + length, length, thumb: '', cut: null, beats };
+  };
+
+  it('shows a quiet long shot as a few pictures, not every still', () => {
+    // Eighteen seconds with five changes: the opening and the two strongest that are far enough apart.
+    const long = shot(1, 0, 18, [[1.2, 0.2], [3.3, 0.5], [8.9, 0.3], [11.1, 0.9], [16.9, 0.4]]);
+    const short = shot(2, 18, 2, [[19, 0.9]]);
+    const mid = shot(3, 20, 7, [[21, 0.9], [25, 0.3]]);
+    expect(panelsOf([long, short, mid]).map((g) => g.map((p) => p.beat.start))).toEqual([[0, 3.3, 11.1], [18], [20, 25]]);
+  });
+
+  it('deals the panels onto pages of at most eight, keeping a shot together', () => {
+    const shots = Array.from({ length: 11 }, (_, i) => shot(i + 1, i * 10, 10, [[i * 10 + 5, 0.5]]));
+    const pages = pagesOf(shots);
+    expect(pages.map((p) => p.rows.map((r) => r.length))).toEqual([[3, 2, 3], [3, 2, 3], [1, 3, 2]]);
+    expect(pages.flatMap((p) => p.rows.flat()).map((p) => p.beat.start)).toEqual(shots.flatMap((s) => [s.start, s.start + 5]));
+    // A lone last panel takes a shot from the page before.
+    const nine = pagesOf(Array.from({ length: 9 }, (_, i) => shot(i + 1, i, 1)));
+    expect(nine.map((p) => p.rows.flat().length)).toEqual([7, 2]);
   });
 });

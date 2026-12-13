@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { CANNOT, canCapture, stopSharing, watchElement } from './capture';
-import { type Beat, type Breakdown, Clock, type Cut, CutFinder, FRAME_H, FRAME_W, FrameFinder, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, lengthBands, paceCurve, paceOf, saveBreakdown, shotsOf, trimStill } from './cuts';
+import { type Beat, type Breakdown, Clock, type Cut, CutFinder, FRAME_H, FRAME_W, FrameFinder, DEFAULT_CHANGE, DEFAULT_THRESHOLD, WEAKEST_CHANGE, SIG_H, SIG_W, type Shot, WEAKEST, deleteBreakdown, grey, loadBreakdown, lengthBands, pagesOf, paceCurve, paceOf, saveBreakdown, shotsOf, trimStill } from './cuts';
 import { type Player, createPlayer } from './player';
 import { linkProps } from './router';
 
@@ -24,7 +24,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const [saved, setSaved] = useState<Breakdown | null | undefined>(undefined);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [running, setRunning] = useState<{ first: string; cuts: Cut[] } | null>(null);
-  const [view, setView] = useState<'sized' | 'full'>('sized');
+  const [view, setView] = useState<'sized' | 'full' | 'pages'>('sized');
   const sized = view === 'sized';
   const [plain, setPlain] = useState(false);
   const [changeThreshold, setChangeThreshold] = useState(DEFAULT_CHANGE);
@@ -236,6 +236,7 @@ export function Cuts({ sceneId }: { sceneId: string }) {
   const fixable = canSave || shared !== 'saved';
   // The film's own shape, for showing whole frames: the player is 16:9 and the stills were trimmed to the picture inside it.
   const shape = saved?.frame ? ((saved.frame.w / saved.frame.h) * 16) / 9 : 16 / 9;
+  const pages = useMemo(() => (view === 'pages' ? pagesOf(shots) : []), [shots, view]);
   const beats = shots.flatMap((s) => s.beats.map((x, i) => ({ x, s, i })));
   const story = beats.map((b) => b.x.text.trim().replace(/[.\s]+$/, '')).filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1)).join('. ');
 
@@ -331,11 +332,33 @@ export function Cuts({ sceneId }: { sceneId: string }) {
               <h2>Shot by shot</h2>
               <span className="cuts-switch" role="group" aria-label="How the shots are laid out">
                 <button type="button" className={sized ? 'on' : ''} aria-pressed={sized} onClick={() => setView('sized')}>Sized by length</button>
-                <button type="button" className={sized ? '' : 'on'} aria-pressed={!sized} onClick={() => setView('full')}>Whole frames</button>
+                <button type="button" className={view === 'full' ? 'on' : ''} aria-pressed={view === 'full'} onClick={() => setView('full')}>Whole frames</button>
+                <button type="button" className={view === 'pages' ? 'on' : ''} aria-pressed={view === 'pages'} onClick={() => setView('pages')}>Comic pages</button>
               </span>
-              <span className="dim">Each box is one shot. Panels joined inside a box are the same shot after a big change in the picture.</span>
+              <span className="dim">{view === 'pages' ? 'One panel a shot, and a second or third only where a long shot changes.' : 'Each box is one shot. Panels joined inside a box are the same shot after a big change in the picture.'}</span>
             </div>
-            <div className={`comic ${sized ? 'sized' : 'full'}`} style={{ '--shape': shape } as React.CSSProperties}>
+            {view === 'pages' && (
+              <div className="cpages">
+                {pages.map((page) => (
+                  <div key={page.n} className="cpage">
+                    {page.rows.map((row, r) => (
+                      <div key={r} className="cpage-row" style={{ flexGrow: row.length === 1 ? 1.25 : 1 }}>
+                        {row.map(({ shot: s, beat: x, opening }) => (
+                          <button key={x.start} type="button" className={`panel ${x === beat ? 'on' : ''}`} style={{ flexGrow: Math.max(1, Math.min(2.2, Math.sqrt(opening ? s.length : x.end - x.start))) }}
+                            onClick={() => seek(x.start)} aria-label={`Go to ${stamp(x.start)} in shot ${s.n}`} title={`Shot ${s.n} · ${secs(s.length)} · ${stamp(x.start)}`}>
+                            {x.thumb && <img src={x.thumb} alt="" loading="lazy" />}
+                            {opening && <span className="panel-len mono">{secs(s.length)}</span>}
+                            {x.text && <span className="panel-words">{x.text}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                    <span className="cpage-n mono">{page.n}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div hidden={view === 'pages'} className={`comic ${sized ? 'sized' : 'full'}`} style={{ '--shape': shape } as React.CSSProperties}>
               {shots.map((s) => (
                 <div key={s.start} className={`comic-shot ${s.n === current?.n ? 'on' : ''}`} style={sized ? { flexGrow: Math.max(0.4, Math.min(8, s.length)), flexBasis: Math.max(110 + Math.min(8, s.length) * 55, s.beats.length * 130) } : undefined}>
                   {s.beats.map((x: Beat, i) => (

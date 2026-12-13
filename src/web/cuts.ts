@@ -279,3 +279,51 @@ async function run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDB
 export const loadBreakdown = (sceneId: string) => run<Breakdown | undefined>('readonly', (s) => s.get(sceneId)).catch(() => undefined);
 export const saveBreakdown = (b: Breakdown) => run<unknown>('readwrite', (s) => s.put(b)).catch(() => undefined);
 export const deleteBreakdown = (sceneId: string) => run<unknown>('readwrite', (s) => s.delete(sceneId)).catch(() => undefined);
+
+/** One picture on a comic page: a still of a shot, either its opening or a change worth showing. */
+export interface Panel { shot: Shot; beat: Beat; opening: boolean }
+/** A comic page: its panels in order, already dealt into rows. */
+export interface ComicPage { n: number; rows: Panel[][] }
+
+/** How a page of so many panels is dealt into rows. Every other page uses the mirror, so pages do not all look alike. */
+const ROWS: Record<number, number[]> = { 1: [1], 2: [1, 1], 3: [1, 2], 4: [1, 2, 1], 5: [2, 1, 2], 6: [1, 3, 2], 7: [2, 3, 2], 8: [3, 2, 3] };
+/** Stills of one shot closer together than this are not both shown. */
+const PANELS_APART = 3;
+
+/**
+ * The stills worth a panel: every shot's opening, and from a long shot the one or two biggest changes inside it,
+ * so a shot where little happens is one picture and not five.
+ */
+export function panelsOf(shots: Shot[]): Panel[][] {
+  return shots.map((shot) => {
+    const room = shot.length >= 15 ? 2 : shot.length >= 6 ? 1 : 0;
+    const strength = (b: Beat) => (b.cut?.pinned ? 1 : b.cut?.score ?? 0);
+    const kept: Beat[] = [];
+    for (const b of shot.beats.slice(1).sort((x, y) => strength(y) - strength(x))) {
+      if (kept.length >= room) break;
+      if ([shot.beats[0], ...kept].every((k) => Math.abs(k.start - b.start) >= PANELS_APART)) kept.push(b);
+    }
+    return [{ shot, beat: shot.beats[0], opening: true }, ...kept.sort((x, y) => x.start - y.start).map((beat) => ({ shot, beat, opening: false }))];
+  });
+}
+
+/** The scene as comic pages of up to `most` panels. A shot's panels stay on one page. */
+export function pagesOf(shots: Shot[], most = 8): ComicPage[] {
+  const pages: Panel[][] = [[]];
+  for (const group of panelsOf(shots)) {
+    if (pages[pages.length - 1].length && pages[pages.length - 1].length + group.length > most) pages.push([]);
+    pages[pages.length - 1].push(...group);
+  }
+  // A last page with a single panel looks orphaned: it borrows a shot from the page before.
+  const last = pages[pages.length - 1], before = pages[pages.length - 2];
+  if (before && last.length === 1) {
+    const from = before.map((p) => p.opening).lastIndexOf(true);
+    if (from > 2) last.unshift(...before.splice(from));
+  }
+  return pages.filter((p) => p.length).map((panels, i) => {
+    const pattern = ROWS[Math.min(panels.length, 8)] ?? [panels.length];
+    const dealt = i % 2 ? [...pattern].reverse() : pattern;
+    let at = 0;
+    return { n: i + 1, rows: dealt.map((count) => panels.slice(at, (at += count))) };
+  });
+}
